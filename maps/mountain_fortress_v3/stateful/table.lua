@@ -2032,11 +2032,17 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             this.objectives.killed_enemies = scale(25000, 400000, 1.03)
         end
         if not this.objectives.killed_enemies_type or (this.objectives_completed ~= nil and this.objectives_completed.killed_enemies_type) then
+            local damage_type = damage_types[Math.random(1, #damage_types)]
+            local scale_value = scale(10000, 400000, 1.03)
+            if damage_type == 'explosion' then
+                scale_value = scale(10000, 50000, 1.03)
+            end
+
             this.objectives.killed_enemies_type =
             {
                 actual = 0,
-                expected = scale(10000, 400000, 1.03),
-                damage_type = damage_types[Math.random(1, #damage_types)]
+                expected = scale_value,
+                damage_type = damage_type
             }
         end
         if not this.objectives.handcrafted_items or (this.objectives_completed ~= nil and this.objectives_completed.handcrafted_items) then
