@@ -93,14 +93,9 @@ function Public.clear_old_surface(current_task)
     local old_surface = game.surfaces[current_task.starting_planet]
     if old_surface then
         local removed = 0
-        for _, entity in pairs(old_surface.find_entities_filtered({ type = 'segmented-unit' })) do
-            if entity.valid then
-                local segmented = entity.segmented_unit
-                if segmented and segmented.valid then
-                    segmented.destroy()
-                else
-                    entity.destroy()
-                end
+        for _, unit in pairs(old_surface.get_segmented_units()) do
+            if unit.valid then
+                unit.destroy()
                 removed = removed + 1
             end
         end

@@ -7,6 +7,7 @@ local Server = require 'utils.server'
 local Collapse = require 'modules.collapse'
 local Math = require 'utils.math.math'
 local Tactics = require 'modules.wave_defense.tactics'
+local Task = require 'utils.task_token'
 
 Collapse.read_tables_only = true
 
@@ -498,6 +499,40 @@ local function get_active_unit_groups_count()
     return count
 end
 
+local track_segmented_unit_token
+track_segmented_unit_token =
+    Task.register(
+        function (event)
+            local unit = event.unit
+            if not (unit and unit.valid) then
+                return
+            end
+
+            local segment = unit.segments[1]
+            local head = segment and segment.entity
+            if not (head and head.valid) then
+                if event.tries < 10 then
+                    event.tries = event.tries + 1
+                    Task.set_timeout_in_ticks(10, track_segmented_unit_token, event)
+                else
+                    unit.destroy()
+                end
+                return
+            end
+
+            local generated_units = Public.get('generated_units')
+            if event.is_boss then
+                generated_units.boss_units = generated_units.boss_units or {}
+                table.insert(generated_units.boss_units, head)
+            else
+                generated_units.active_biters[head.unit_number] = { entity = head, spawn_tick = game.tick }
+            end
+
+            Public.set('active_biter_count', Public.get('active_biter_count') + 1)
+            Public.set('active_biter_threat', Public.get('active_biter_threat') + event.threat)
+        end
+    )
+
 local function spawn_biter(surface, position, fs, is_boss_biter, unit_settings, only_spitters, spawn_context)
     if not (fs and fs.bypass) and not is_boss_biter and not can_units_spawn() then
         return false
@@ -567,12 +602,13 @@ local function spawn_biter(surface, position, fs, is_boss_biter, unit_settings, 
     if proto and proto.type == 'segmented-unit' then
         local unit = surface.create_segmented_unit({ name = name, position = position, force = force })
         if not (unit and unit.valid) then return false end
-        local segment = unit.segments[1]
-        biter = segment and segment.entity
-        if not (biter and biter.valid) then
-            unit.destroy()
-            return false
-        end
+        Task.set_timeout_in_ticks(1, track_segmented_unit_token, {
+            unit = unit,
+            is_boss = is_boss_biter,
+            threat = Math.round((threat_values[name] or 1) * boosted_health, 2),
+            tries = 0
+        })
+        return false
     else
         biter = surface.create_entity(entity_data)
     end
