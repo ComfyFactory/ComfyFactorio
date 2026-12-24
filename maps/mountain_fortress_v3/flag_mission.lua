@@ -8,6 +8,7 @@ local Orient = require 'maps.mountain_fortress_v3.orientation'
 local Buried = require 'maps.mountain_fortress_v3.buried_enemies'
 local Rewards = require 'maps.mountain_fortress_v3.flag_rewards'
 local RPG = require 'modules.rpg.main'
+local Session = require 'utils.datastore.session_data'
 local Alert = require 'utils.alert'
 local Token = require 'utils.token'
 local Math = require 'utils.math.math'
@@ -301,6 +302,7 @@ local function gui(player, m, loco)
         if m.phase == 'available' then
             visible = m.post and m.post.valid and m.post.unit_number == m.post_unit
                 and is_near(player.character.position, m.post.position)
+                and Session.get_trusted_player(player)
         elseif m.phase == 'carried' and m.carrier == player.index and m.issued and loco and loco.valid
             and is_near(player.character.position, loco.position) then
             visible = true
@@ -380,6 +382,10 @@ local function click(event)
         return
     end
     if element.name == pickup_name then
+        if not Session.get_trusted_player(player) then
+            Alert.alert_player(player, 10, { 'mtn_v3_ctf.only_trusted' }, nil, nil, nil, 'personal')
+            return
+        end
         if m.phase ~= 'available' or m.issued or m.carrier or not is_near(player.character.position, m.post.position) then
             return
         end

@@ -1151,6 +1151,22 @@ local function on_entity_damaged(event)
     local final_damage_amount = event.final_damage_amount
     local original_damage_amount = event.original_damage_amount
 
+    if entity.type == 'tree' and entity.health and final_damage_amount then
+        local source = event.source
+        local hit_by_lightning = false
+        if cause and cause.valid and cause.type == 'lightning' then
+            hit_by_lightning = true
+        elseif source and source.valid and source.type == 'lightning' then
+            hit_by_lightning = true
+        elseif event.damage_type and event.damage_type.name == 'electric' then
+            hit_by_lightning = true
+        end
+        if hit_by_lightning then
+            entity.health = entity.health + final_damage_amount
+            return
+        end
+    end
+
     local wave_number = WD.get_wave()
     local boss_wave_warning = WD.get_alert_boss_wave()
     local munch_time = Public.get('munch_time')
@@ -1309,6 +1325,9 @@ local function on_entity_died(event)
             end
         end
         if Public.is_around_train(entity) then
+            return
+        end
+        if cause and cause.valid and cause.type == 'lightning' then
             return
         end
         angry_tree(entity, cause, player)

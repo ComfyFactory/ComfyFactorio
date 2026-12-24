@@ -665,11 +665,41 @@ function Public.prepare_starting_chunks(surface, position)
     local center_y = Math.floor(position.y / 32)
     local generation = RelayStation.surface_generation(surface)
     local chunks = {}
+    local queued = {}
     for _, data in ipairs(Task.get_queue_tasks(map_gen_action_token)) do
         if data.surface == surface and Math.abs(data.top_x / 32 - center_x) <= radius and Math.abs(data.top_y / 32 - center_y) <= radius then
             data.starting_chunk = true
             data.relay_generation = generation
             chunks[#chunks + 1] = data
+            queued[data.top_x .. ':' .. data.top_y] = true
+        end
+    end
+    for cx = center_x - radius, center_x + radius do
+        for cy = center_y - radius, center_y + radius do
+            local top_x, top_y = cx * 32, cy * 32
+            if not queued[top_x .. ':' .. top_y] and surface.is_chunk_generated({ cx, cy }) then
+                chunks[#chunks + 1] =
+                {
+                    yv = -0,
+                    xv = 0,
+                    y = 0,
+                    starting_chunk = true,
+                    relay_generation = generation,
+                    x = top_x,
+                    area = { left_top = { x = top_x, y = top_y }, right_bottom = { x = top_x + 32, y = top_y + 32 } },
+                    top_x = top_x,
+                    top_y = top_y,
+                    surface = surface,
+                    tiles = {},
+                    hidden_tiles = {},
+                    entities = {},
+                    rocks = {},
+                    buildings = {},
+                    decoratives = {},
+                    markets = {},
+                    treasure = {}
+                }
+            end
         end
     end
     return chunks
@@ -704,6 +734,11 @@ local function schedule_chunk(event)
         return
     end
 
+    local generation = RelayStation.surface_generation(surface)
+    if not generation and surface.index == Public.get('active_surface_index') then
+        return
+    end
+
     local area = event.area
 
     local data =
@@ -711,7 +746,7 @@ local function schedule_chunk(event)
         yv = -0,
         xv = 0,
         y = 0,
-        relay_generation = RelayStation.surface_generation(surface),
+        relay_generation = generation,
         x = area.left_top.x,
         area = area,
         top_x = area.left_top.x,
@@ -749,13 +784,18 @@ local function force_do_chunk(event)
         return
     end
 
+    local generation = RelayStation.surface_generation(surface)
+    if not generation and surface.index == Public.get('active_surface_index') then
+        return
+    end
+
     local area = event.area
 
     local data =
     {
         yv = -0,
         xv = 0,
-        relay_generation = RelayStation.surface_generation(surface),
+        relay_generation = generation,
         area = area,
         top_x = area.left_top.x,
         top_y = area.left_top.y,

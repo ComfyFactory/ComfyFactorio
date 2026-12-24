@@ -569,9 +569,6 @@ local function get_wagon_for_entity(icw, entity)
 end
 
 local function kill_wagon_doors(icw, wagon)
-    if not validate_entity(wagon.entity) then
-        return
-    end
     for k, e in pairs(wagon.doors) do
         if e and e.valid then
             local surface = e.surface
@@ -687,6 +684,29 @@ function Public.is_minimap_valid(player, surface)
     end
 end
 
+local function clear_room_area(surface, area)
+    if not validate_entity(surface) or not area then
+        return
+    end
+
+    local clear_area = deep_copy(area)
+    clear_area.left_top.x = clear_area.left_top.x - 10.5
+    clear_area.right_bottom.x = clear_area.right_bottom.x + 10.5
+
+    for _, entity in pairs(surface.find_entities_filtered({ area = clear_area })) do
+        if entity.valid and entity.name ~= 'character' then
+            entity.destroy()
+        end
+    end
+
+    local tiles = {}
+    for _, tile in pairs(surface.find_tiles_filtered({ area = clear_area, name = out_of_map_tile, invert = true })) do
+        tiles[#tiles + 1] = { name = out_of_map_tile, position = tile.position }
+    end
+    surface.set_tiles(tiles, true)
+    game.forces.player.chart(surface, clear_area)
+end
+
 function Public.kill_wagon(icw, entity)
     if not validate_entity(entity) then
         return
@@ -708,22 +728,10 @@ function Public.kill_wagon(icw, entity)
 
     clear_saved_carriages(icw, entity.unit_number)
 
-    local surface = wagon.surface
     kick_players_from_surface(wagon)
     -- kick_players_out_of_vehicles(wagon)
     kill_wagon_doors(icw, wagon)
-    for _, tile in pairs(surface.find_tiles_filtered({ area = wagon.area })) do
-        surface.set_tiles({ { name = out_of_map_tile, position = tile.position } }, true)
-    end
-    for _, x in pairs({ wagon.area.left_top.x - 1.5, wagon.area.right_bottom.x + 1.5 }) do
-        local p = { x = x, y = wagon.area.left_top.y + ((wagon.area.right_bottom.y - wagon.area.left_top.y) * 0.5) }
-        surface.set_tiles({ { name = out_of_map_tile, position = { x = p.x + 0.5, y = p.y } } }, true)
-        surface.set_tiles({ { name = out_of_map_tile, position = { x = p.x - 1, y = p.y } } }, true)
-    end
-    local chart_area = deep_copy(wagon.area)
-    chart_area.left_top.x = chart_area.left_top.x - 5
-    chart_area.right_bottom.x = chart_area.right_bottom.x + 5
-    game.forces.player.chart(surface, chart_area)
+    clear_room_area(wagon.surface, wagon.area)
     icw.wagons[entity.unit_number] = nil
     if icw.current_wagon_index == entity.unit_number then
         icw.current_wagon_index = nil
@@ -1218,19 +1226,6 @@ local function restore_room_access(icw, wagon)
     return true
 end
 
-local function clear_room_area(surface, area)
-    local clear_area = deep_copy(area)
-    clear_area.left_top.x = clear_area.left_top.x - 10.5
-    clear_area.right_bottom.x = clear_area.right_bottom.x + 10.5
-
-    local tiles = {}
-    for _, tile in pairs(surface.find_tiles_filtered({ area = clear_area, name = out_of_map_tile, invert = true })) do
-        tiles[#tiles + 1] = { name = out_of_map_tile, position = tile.position }
-    end
-    surface.set_tiles(tiles, true)
-    game.forces.player.chart(surface, clear_area)
-end
-
 local function move_room_to_train(icw, wagon, destination_surface, destination_area)
     local old_surface = wagon.surface
     local old_area = wagon.area
@@ -1572,6 +1567,13 @@ function Public.reconstruct_all_trains(reset_carriages)
                 rolling_stock[train.id] = train
             end
         else
+            if wagon.light and wagon.light.valid then
+                wagon.light.destroy()
+            end
+            clear_saved_carriages(icw, unit_number)
+            kick_players_from_surface(wagon)
+            kill_wagon_doors(icw, wagon)
+            clear_room_area(wagon.surface, wagon.area)
             icw.wagons[unit_number] = nil
             if icw.current_wagon_index == unit_number then
                 icw.current_wagon_index = nil

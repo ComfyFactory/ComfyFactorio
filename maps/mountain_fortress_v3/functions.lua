@@ -2861,7 +2861,7 @@ function Public.set_spawn_position()
             return false
         end
         local get_tile = surface.get_tile(tile)
-        if get_tile.valid and (get_tile.name == 'out-of-map' or get_tile.name == 'void-tile') then
+        if not get_tile or not get_tile.valid or get_tile.name == 'out-of-map' or get_tile.name == 'void-tile' then
             remove(tbl, inc - inc + 1)
             return true
         else
@@ -3065,15 +3065,17 @@ function Public.on_player_joined_game(event)
             Public.teleport_player(player, pos, surface)
         end
     else
-        local p = { x = player.physical_position.x, y = player.physical_position.y }
-        local get_tile = surface.get_tile(p.x, p.y)
-        if get_tile.valid and (get_tile.name == 'out-of-map' or get_tile.name == 'void-tile') then
-            local pos = surface.find_non_colliding_position('character', game.forces.player.get_spawn_position(surface), 3, 0)
-            if pos then
-                Public.teleport_player(player, pos, surface)
-            else
-                pos = game.forces.player.get_spawn_position(surface)
-                Public.teleport_player(player, pos, surface)
+        if player.physical_surface and player.physical_surface.valid and player.physical_surface.index == surface.index and Collapse.has_collapse_started() then
+            local p = { x = player.physical_position.x, y = player.physical_position.y }
+            local get_tile = player.physical_surface.get_tile(p.x, p.y)
+            if not get_tile or not get_tile.valid or get_tile.name == 'out-of-map' or get_tile.name == 'void-tile' then
+                local pos = surface.find_non_colliding_position('character', game.forces.player.get_spawn_position(surface), 3, 0)
+                if pos then
+                    Public.teleport_player(player, pos, surface)
+                else
+                    pos = game.forces.player.get_spawn_position(surface)
+                    Public.teleport_player(player, pos, surface)
+                end
             end
         end
     end
@@ -3084,21 +3086,23 @@ function Public.on_player_joined_game(event)
         return
     end
 
-    local adjusted_zones = Public.get('adjusted_zones')
-    local distance_from_train
-    if adjusted_zones.reversed then
-        distance_from_train = Orient.progression(player.physical_position) < Orient.progression(locomotive.position)
-    else
-        distance_from_train = Orient.progression(player.physical_position) > Orient.progression(locomotive.position)
-    end
-
-    if distance_from_train then
-        local pos = surface.find_non_colliding_position('character', game.forces.player.get_spawn_position(surface), 3, 0)
-        if pos then
-            Public.teleport_player(player, pos, surface)
+    if player.online_time < 1 or (player.physical_surface and player.physical_surface.valid and player.physical_surface.index == surface.index and Collapse.has_collapse_started()) then
+        local adjusted_zones = Public.get('adjusted_zones')
+        local distance_from_train
+        if adjusted_zones.reversed then
+            distance_from_train = Orient.progression(player.physical_position) < Orient.progression(locomotive.position)
         else
-            pos = game.forces.player.get_spawn_position(surface)
-            Public.teleport_player(player, pos, surface)
+            distance_from_train = Orient.progression(player.physical_position) > Orient.progression(locomotive.position)
+        end
+
+        if distance_from_train then
+            local pos = surface.find_non_colliding_position('character', game.forces.player.get_spawn_position(surface), 3, 0)
+            if pos then
+                Public.teleport_player(player, pos, surface)
+            else
+                pos = game.forces.player.get_spawn_position(surface)
+                Public.teleport_player(player, pos, surface)
+            end
         end
     end
 
@@ -3388,7 +3392,7 @@ function Public.on_player_changed_position(event)
     local config_tile = Public.get('void_or_tile')
     if config_tile == 'lab-dark-2' then
         local get_tile = surface.get_tile(p.x, p.y)
-        if get_tile.valid and get_tile.name == 'lab-dark-2' then
+        if get_tile and get_tile.valid and get_tile.name == 'lab-dark-2' then
             if Math.random(1, 2) == 1 then
                 if Math.random(1, 2) == 1 then
                     show_text('This path is not for players!', p, surface, player)

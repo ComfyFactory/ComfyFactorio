@@ -12,7 +12,7 @@ local stateful_settings =
 {
     direction = 'south',
     reversed = false,
-    current_planet = 'fortress',
+    current_planet = 'fulgora',
     darkness = false
 }
 
