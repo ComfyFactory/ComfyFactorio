@@ -1955,6 +1955,18 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
     end
     this.enemies_boosted = false
     this.tasks_required_to_win = 5
+    this.zone1_steps =
+    {
+        mined = false,
+        pickaxe = false,
+        chest = false,
+        wave = false
+    }
+    this.zone1_all_done = false
+    this.zone1_mined = 0
+    this.wave_200_told = false
+    this.objective_steps = {}
+    this.last_zone_chapter = 1
 
     if not this.previous_objectives_time_spent then
         this.previous_objectives_time_spent = {}

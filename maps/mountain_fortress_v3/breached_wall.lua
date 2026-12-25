@@ -11,6 +11,7 @@ local Session = require 'utils.datastore.session_data'
 local Modifiers = require 'utils.player_modifiers'
 local RocksYieldOreVeins = require 'maps.mountain_fortress_v3.rocks_yield_ore_veins'
 local Math = require 'utils.math.math'
+local Stateful = require 'maps.mountain_fortress_v3.stateful.table'
 
 local sub = string.sub
 local zone_settings = Public.zone_settings
@@ -576,6 +577,29 @@ local function distance(player)
             rpg_extra.breached_walls = rpg_extra.breached_walls + 1
             rpg_extra.reward_new_players = bonus_xp_on_join * rpg_extra.breached_walls
             Public.set('breached_wall', breached_wall + 1)
+            local new_zone = breached_wall + 1
+            local chapter_coins = 1000 + new_zone * 150
+            Public.give_team_coins(chapter_coins)
+            local chapter_key = 'mtn_v3_round.zone_chapter_open'
+            if new_zone == 2 then
+                chapter_key = 'mtn_v3_round.zone_chapter_2'
+            elseif new_zone == 3 then
+                chapter_key = 'mtn_v3_round.zone_chapter_3'
+            elseif new_zone >= 4 and new_zone <= 6 then
+                chapter_key = 'mtn_v3_round.zone_chapter_loot'
+            elseif new_zone >= 7 and new_zone <= 9 then
+                chapter_key = 'mtn_v3_round.zone_chapter_deep'
+            elseif new_zone >= 10 then
+                chapter_key = 'mtn_v3_round.zone_chapter_late'
+            end
+            Alert.alert_all_players(80, { chapter_key, new_zone, chapter_coins }, nil, nil, nil, 'global')
+            local stateful = Public.get_stateful()
+            if stateful then
+                stateful.last_zone_chapter = new_zone
+            end
+            if Stateful.refresh_frames then
+                Stateful.refresh_frames()
+            end
             biters.amount = 0
             -- local random_seed = Public.get('random_seed')
             -- Public.set('random_seed', random_seed + (breached_wall + 1 * 2))

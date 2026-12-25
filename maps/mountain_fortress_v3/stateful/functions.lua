@@ -297,6 +297,22 @@ function Public.init_buff_selection(buffs)
     end
 end
 
+function Public.give_team_coins(amount)
+    local players = game.connected_players
+    for i = 1, #players do
+        local player = players[i]
+        if player and player.valid then
+            local inserted = player.insert({ name = 'coin', count = amount })
+            if inserted < amount and player.physical_surface then
+                player.physical_surface.spill_item_stack({ position = player.physical_position, stack = { name = 'coin', count = amount - inserted }, enable_looted = true })
+            end
+            if inserted > 0 then
+                StatData.get_data(player):increase('coins', inserted)
+            end
+        end
+    end
+end
+
 function Public.reward_goal_completion()
     local adjusted_zones = Public.get('adjusted_zones')
     local locomotive = Public.get('locomotive')
