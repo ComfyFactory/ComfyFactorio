@@ -1713,6 +1713,7 @@ stds.factorio_defines =
                         'on_ai_command_completed',
                         'on_area_cloned',
                         'on_biter_base_built',
+                        'on_blueprint_settings_pasted',
                         'on_brush_cloned',
                         'on_build_base_arrived',
                         'on_built_entity',
@@ -1979,6 +1980,7 @@ stds.factorio_defines =
                         'logistic'
                     }
                 },
+                selection_mode = { fields = { 'select', 'alt_select', 'reverse_select', 'alt_reverse_select', 'super_forced_select' } },
                 input_action =
                 {
                     fields =
@@ -2080,6 +2082,7 @@ stds.factorio_defines =
                         'change_item_label',
                         'toggle_show_entity_info',
                         'flush_opened_entity_fluid',
+                        'flush_opened_entity_fluid_system',
                         'import_blueprint_string',
                         'toggle_map_editor',
                         'change_train_wait_condition_data',
