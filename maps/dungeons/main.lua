@@ -4,6 +4,7 @@ require 'modules.mineable_wreckage_yields_scrap'
 require 'modules.satellite_score'
 
 local MapInfo = require 'modules.map_info'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Room_generator = require 'utils.functions.room_generator'
 require 'modules.rpg'
 local BiterHealthBooster = require 'modules.biter_health_booster'
@@ -421,6 +422,8 @@ local function on_tick()
 end
 ]]
 local Event = require 'utils.event'
+ScenarioRegistry.set_scenario('Dungeons')
+
 Event.on_init(on_init)
 --Event.add(defines.events.on_tick, on_tick)
 Event.add(defines.events.on_marked_for_deconstruction, Functions.on_marked_for_deconstruction)

@@ -5,10 +5,11 @@ local Func = Public.functions
 local Scheduler = require 'utils.scheduler'
 local Difficulty = require 'modules.difficulty_vote_by_amount'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Gui = require 'utils.gui'
 local math = require 'utils.math.math'
 
-local stage_gui_name = Gui.uid()
+local stage_gui_name = Gui.uid_name()
 
 if not script.active_mods.quality then
     error('Quality mod is not enabled!')
@@ -282,6 +283,8 @@ local function on_player_joined_game(event)
     Difficulty.difficulty_gui()
 end
 
+ScenarioRegistry.set_scenario('Infestation_Islands')
+
 local function has_the_game_ended(this)
     if (this.game_lost or this.game_won) and this.game_reset_tick then
         if this.game_reset_tick < 0 then
@@ -310,6 +313,9 @@ local function has_the_game_ended(this)
                 game.print(message, { color = { r = 0.22, g = 0.88, b = 0.22 } })
             end
 
+            if not this.shutdown and this.game_reset_tick == 0 and ScenarioRegistry.return_to_lobby() then
+                return
+            end
             if this.soft_reset and this.game_reset_tick == 0 then
                 if this.render_ammo_text then
                     this.render_ammo_text.destroy()

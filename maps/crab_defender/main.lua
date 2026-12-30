@@ -19,6 +19,7 @@ local Map = require 'modules.map_info'
 local Event = require 'utils.event'
 local Reset = require 'utils.functions.soft_reset'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Poll = require 'utils.gui.poll'
 local boss_biter = require 'maps.crab_defender.boss_biters'
 local FDT = require 'maps.crab_defender.table'
@@ -1489,6 +1490,8 @@ local on_player_respawned = function (event)
     player.character.destructible = false
 end
 
+ScenarioRegistry.set_scenario('Crab_Defender')
+
 local has_the_game_ended = function ()
     local this = FDT.get()
     if this.market_age then
@@ -1514,6 +1517,9 @@ local has_the_game_ended = function ()
             if this.game_restart_timer > 0 then
                 this.game_reset = true
                 game.print('Game will ' .. cause_msg .. ' in ' .. this.game_restart_timer / 60 .. ' seconds!', { r = 0.22, g = 0.88, b = 0.22 })
+            end
+            if not this.shutdown and this.game_restart_timer == 0 and ScenarioRegistry.return_to_lobby() then
+                return
             end
             if this.soft_reset and this.game_restart_timer == 0 then
                 this.game_reset_tick = nil

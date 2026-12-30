@@ -23,6 +23,7 @@ local Constants = require 'maps.minesweeper.constants'
 local Map_score = require 'utils.gui.map_score'
 local Map = require 'modules.map_info'
 local Global = require 'utils.global'
+local ScenarioRegistry = require 'utils.scenario_registry'
 
 
 local minesweeper = {}
@@ -687,6 +688,8 @@ local function on_nth_tick()
 end
 
 local Event = require 'utils.event'
+ScenarioRegistry.set_scenario('Minesweeper')
+
 Event.on_init(on_init)
 Event.on_nth_tick(2, on_nth_tick)
 Event.add(defines.events.on_chunk_generated, on_chunk_generated)

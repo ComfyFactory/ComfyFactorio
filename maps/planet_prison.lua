@@ -9,6 +9,7 @@ local Global = require 'utils.global'
 local Session = require 'utils.datastore.session_data'
 local Event = require 'utils.event'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local MapFuntions = require 'utils.tools.map_functions'
 local CommonFunctions = require 'utils.common'
 local LayersFunctions = require 'maps.planet_prison.mod.layers'
@@ -79,11 +80,11 @@ this.maps =
         starting_area = 'none',
         autoplace_controls =
         {
-            ['coal'] = { frequency = 0, size = 0, richness = 0 },
-            ['stone'] = { frequency = 0, size = 0, richness = 0 },
-            ['copper-ore'] = { frequency = 0, size = 0, richness = 0 },
-            ['iron-ore'] = { frequency = 0, size = 0, richness = 0 },
-            ['uranium-ore'] = { frequency = 0, size = 0, richness = 0 },
+            ['coal'] = { frequency = 1, size = 0, richness = 0 },
+            ['stone'] = { frequency = 1, size = 0, richness = 0 },
+            ['copper-ore'] = { frequency = 1, size = 0, richness = 0 },
+            ['iron-ore'] = { frequency = 1, size = 0, richness = 0 },
+            ['uranium-ore'] = { frequency = 1, size = 0, richness = 0 },
             ['crude-oil'] =
             {
                 frequency = 1000,
@@ -95,7 +96,8 @@ this.maps =
             },
             ['enemy-base'] =
             {
-                frequency = 0
+                frequency = 1,
+                size = 0
             }
         }
     },
@@ -117,11 +119,11 @@ this.maps =
         starting_area = 'none',
         autoplace_controls =
         {
-            ['coal'] = { frequency = 0, size = 0, richness = 0 },
-            ['stone'] = { frequency = 0, size = 0, richness = 0 },
-            ['copper-ore'] = { frequency = 0, size = 0, richness = 0 },
-            ['iron-ore'] = { frequency = 0, size = 0, richness = 0 },
-            ['uranium-ore'] = { frequency = 0, size = 0, richness = 0 },
+            ['coal'] = { frequency = 1, size = 0, richness = 0 },
+            ['stone'] = { frequency = 1, size = 0, richness = 0 },
+            ['copper-ore'] = { frequency = 1, size = 0, richness = 0 },
+            ['iron-ore'] = { frequency = 1, size = 0, richness = 0 },
+            ['uranium-ore'] = { frequency = 1, size = 0, richness = 0 },
             ['crude-oil'] =
             {
                 frequency = 900,
@@ -133,7 +135,8 @@ this.maps =
             },
             ['enemy-base'] =
             {
-                frequency = 0
+                frequency = 1,
+                size = 0
             }
         }
     }
@@ -865,6 +868,8 @@ local function print_merchant_position(player)
     end
 end
 
+ScenarioRegistry.set_scenario('Planet_Prison')
+
 local function on_tick_reset()
     if this.events.reset_time == nil then
         return
@@ -875,6 +880,11 @@ local function on_tick_reset()
     end
 
     if game.tick < 200 then return end
+
+    if ScenarioRegistry.return_to_lobby() then
+        this.events.reset_time = nil
+        return
+    end
 
     if this.hard_restart and not this.announced_message then
         local message = 'Soft-reset is disabled! Server will restart from scenario to load new changes.'

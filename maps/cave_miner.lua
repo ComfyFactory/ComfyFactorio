@@ -18,6 +18,7 @@ local Map = require 'modules.map_info'
 local Event = require 'utils.event'
 local Gui = require 'utils.gui'
 local Hunger = require 'modules.hunger'
+local ScenarioRegistry = require 'utils.scenario_registry'
 
 local enable_fishbank_terminal = true
 local simplex_noise = require 'utils.math.simplex_noise'
@@ -842,11 +843,6 @@ local function on_player_joined_game(event)
             end
         end
 
-        storage.rock_density = 62 ---- insert value up to 100
-        storage.rock_raffle = { 'big-sand-rock', 'big-sand-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock', 'huge-rock' }
-
-        storage.worm_free_zone_radius = math.sqrt(spawn_dome_size) + 40
-
         storage.biter_spawn_schedule = {}
 
         storage.stats_ores_found = 0
@@ -1353,6 +1349,10 @@ local function on_init()
 
     storage.rocks_yield_ore_veins.chance = 512
 
+    storage.worm_free_zone_radius = math.sqrt(spawn_dome_size) + 40
+    storage.rock_density = 62 ---- insert value up to 100
+    storage.rock_raffle = { 'big-sand-rock', 'big-sand-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock', 'big-rock', 'huge-rock' }
+
     local T = Map.get_map_information()
     T.main_caption = 'Cave Miner'
     T.sub_caption = 'diggy diggy hole'
@@ -1360,6 +1360,8 @@ local function on_init()
     T.main_caption_color = { r = 0, g = 120, b = 0 }
     T.sub_caption_color = { r = 255, g = 0, b = 255 }
 end
+
+ScenarioRegistry.set_scenario('Cave_Miner')
 
 Event.on_init(on_init)
 Event.add(defines.events.on_market_item_purchased, on_market_item_purchased)

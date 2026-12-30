@@ -4,6 +4,7 @@ local Gui = require 'maps.biter_battles_v2.gui'
 local Init = require 'maps.biter_battles_v2.init'
 local Score = require 'utils.gui.score'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Discord = require 'utils.discord'
 
 -- Use these settings for live
@@ -238,6 +239,8 @@ local enemy_team_of =
     ['south'] = 'north'
 }
 
+ScenarioRegistry.set_scenario('Biter_Battles')
+
 function Public.server_restart()
     if not storage.server_restart_timer then
         return
@@ -256,6 +259,10 @@ function Public.server_restart()
     end
 
     if storage.server_restart_timer == 0 then
+        if not storage.shutdown and ScenarioRegistry.return_to_lobby() then
+            storage.server_restart_timer = nil
+            return
+        end
         if storage.restart then
             if not storage.announced_message then
                 local message = 'Soft-reset is disabled! Server will restart from scenario to load new changes.'

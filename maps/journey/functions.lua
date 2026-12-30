@@ -1,5 +1,6 @@
 local Map_functions = require 'utils.tools.map_functions'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Autostash = require 'modules.autostash'
 local Misc = require 'utils.commands.misc'
 local BottomFrame = require 'utils.gui.bottom_frame'
@@ -10,6 +11,8 @@ local Math = require 'utils.math.math'
 
 local Public = {}
 -- local mixed_ores = { 'copper-ore', 'iron-ore', 'stone', 'coal' }
+
+ScenarioRegistry.set_scenario('Journey')
 
 local function clear_selectors(journey)
     for k, world_selector in pairs(journey.world_selectors) do
@@ -357,7 +360,7 @@ end
 function Public.update_tooltips(journey)
     local modiftt = { '' }
     for k, v in pairs(Constants.modifiers) do
-        modiftt = { '', modiftt, { 'journey.tooltip_modifier', v.name, math.round(get_modifier(k, journey) * 100) } }
+        modiftt = { '', modiftt, { 'journey.tooltip_modifier', v.name, Math.round(get_modifier(k, journey) * 100) } }
     end
     journey.tooltip_modifiers = modiftt
 
@@ -414,7 +417,7 @@ function Public.draw_gui(journey)
     cargo_gui('journey_emergency', 'nuclear-reactor', { 'journey.tooltip_nuclear_fuel', journey.mothership_cargo['nuclear-reactor'], max_emergency_fuel }, value3)
 
     local item = journey.speedrun.item
-    local time = math.round(journey.speedrun.time / 6) / 10
+    local time = Math.round(journey.speedrun.time / 6) / 10
     local speedgoal = journey.mothership_cargo_space[item] or 1
     local value4 = (journey.mothership_cargo[item] or 0) / speedgoal
     if journey.speedrun.enabled then
@@ -789,7 +792,7 @@ local function get_activation_level(journey, surface, area)
     local player_count_in_area = surface.count_entities_filtered({ area = area, name = 'character' })
     local player_count_for_max_activation = math.max(#game.connected_players, journey.vote_minimum) * (2 / 3)
     local level = player_count_in_area / player_count_for_max_activation
-    level = math.round(level, 2)
+    level = Math.round(level, 2)
     return level
 end
 
@@ -1296,7 +1299,7 @@ function Public.create_the_world(journey)
         local m = (100 + modifier.value) * 0.01
         local name = modifier.name
         local extremes = { Constants.modifiers[name].min, Constants.modifiers[name].max }
-        journey.world_modifiers[name] = math.round(math.min(extremes[2], math.max(extremes[1], journey.world_modifiers[name] * m)) * 100000, 5) / 100000
+        journey.world_modifiers[name] = Math.round(math.min(extremes[2], math.max(extremes[1], journey.world_modifiers[name] * m)) * 100000, 5) / 100000
     end
     journey.world_trait = journey.world_selectors[journey.selected_world].world_trait
 
@@ -1521,7 +1524,7 @@ function Public.world(journey)
     draw_background(journey, game.surfaces.mothership)
     if journey.speedrun.enabled then
         local item = journey.speedrun.item
-        local time = math.round(journey.speedrun.time / 6) / 10
+        local time = Math.round(journey.speedrun.time / 6) / 10
         if journey.mothership_cargo[item] and journey.mothership_cargo[item] >= journey.mothership_cargo_space[item] then
             local amount = 6
             local brackets = { 120, 120, 240, 480, 960, 1920 }
@@ -1550,7 +1553,7 @@ function Public.world(journey)
         end
         if game.tick % 60 == 0 then
             journey.speedrun.time = journey.speedrun.time + 1
-            time = math.round(journey.speedrun.time / 6) / 10
+            time = Math.round(journey.speedrun.time / 6) / 10
             local speedgoal = journey.mothership_cargo_space[item] or 1
             local value = (journey.mothership_cargo[item] or 0) / speedgoal
             cargo_gui('journey_delivery', item, { 'journey.tooltip_delivery', journey.mothership_cargo[item] or 0, speedgoal, time }, value)
@@ -1639,7 +1642,7 @@ function Public.teleporters(journey, player)
 end
 
 function Public.deal_damage_to_beacon(journey, incoming_damage)
-    if journey.game_state ~= 'world' then
+    if journey.game_state ~= 'world' or ScenarioRegistry.is_returning() then
         return
     end
     local resistance = journey.beacon_objective_resistance
@@ -1658,7 +1661,9 @@ function Public.deal_damage_to_beacon(journey, incoming_damage)
             for _ = 1, #journey.mothership_messages, 1 do
                 Public.mothership_message_queue(journey)
             end
-            Public.hard_reset(journey)
+            if not ScenarioRegistry.return_to_lobby() then
+                Public.hard_reset(journey)
+            end
         else
             journey.emergency_triggered = true
             journey.game_state = 'set_world_selectors'

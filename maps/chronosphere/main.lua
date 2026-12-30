@@ -5,6 +5,7 @@ require 'modules.biters_yield_coins'
 require 'modules.no_deconstruction_of_neutral_entities'
 require 'modules.turret_filler'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Comfylatron = require 'maps.chronosphere.comfylatron'
 local Ai = require 'maps.chronosphere.ai'
 local Balance = require 'maps.chronosphere.balance'
@@ -26,6 +27,8 @@ local Worlds = require 'maps.chronosphere.world_list'
 local RobotLimits = require 'modules.robot_limits'
 require 'maps.chronosphere.config_tab'
 require 'maps.chronosphere.commands'
+
+ScenarioRegistry.set_scenario('Chronosphere')
 
 local function generate_overworld(surface, optworld)
     Worlds.determine_world(optworld)
@@ -246,7 +249,9 @@ local function do_tick()
                         if objective.game_won then
                             Tick_functions.message_game_won()
                         end
-                        reset_map()
+                        if not ScenarioRegistry.return_to_lobby() then
+                            reset_map()
+                        end
                     end
                     return
                 end

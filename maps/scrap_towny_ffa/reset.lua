@@ -1,5 +1,6 @@
 local Event = require 'utils.event'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Alert = require 'utils.alert'
 local ScenarioTable = require 'maps.scrap_towny_ffa.table'
 local Nauvis = require 'maps.scrap_towny_ffa.nauvis'
@@ -92,6 +93,8 @@ local function do_soft_reset()
     Server.to_discord_embed('*** The world has been reset! ***')
 end
 
+ScenarioRegistry.set_scenario('Towny')
+
 local function has_the_game_ended()
     local game_reset_tick = ScenarioTable.get('game_reset_tick')
     if game_reset_tick then
@@ -116,6 +119,9 @@ local function has_the_game_ended()
                 game.print(({ 'main.reset_in', cause_msg, this.game_reset_tick / 60 }), { r = 0.22, g = 0.88, b = 0.22 })
             end
 
+            if not this.shutdown and this.game_reset_tick == 0 and ScenarioRegistry.return_to_lobby() then
+                return
+            end
             if this.soft_reset and this.game_reset_tick == 0 then
                 do_soft_reset()
                 return
@@ -396,6 +402,10 @@ local function on_auto_reset_tick()
     if tick == storage.game_end_sequence_start then
         Alert.alert_all_players(60, 'The world is about to reset!', Color.white, 'warning-white', 1.0)
     elseif tick == storage.game_end_sequence_start + 60 * 60 then
+        if ScenarioRegistry.return_to_lobby() then
+            storage.game_end_sequence_start = nil
+            return
+        end
         game.print('The world will now reset. This can cause the game to hang for a while....', { 255, 255, 0 })
         Team.reset_all_forces()
     elseif tick == storage.game_end_sequence_start + 60 * 60 + 1 then
