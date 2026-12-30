@@ -89,6 +89,7 @@ local discord_named_embed_tag = '[DISCORD-NAMED-EMBED]'
 local discord_named_embed_parsed_tag = '[DISCORD-NAMED-EMBED-PARSED]'
 local discord_named_embed_raw_tag = '[DISCORD-NAMED-EMBED-RAW]'
 local start_scenario_tag = '[START-SCENARIO]'
+local start_preset_tag = '[START-PRESET]'
 local stop_scenario_tag = '[STOP-SCENARIO]'
 local init_tag = '[INIT-GAME]'
 local ping_tag = '[PING]'
@@ -602,6 +603,20 @@ function Public.start_scenario(scenario_name)
     output_data(message)
 end
 
+function Public.start_preset(scenario_name, servers)
+    if type(scenario_name) ~= 'string' then
+        game.print('start_preset - scenario_name ' .. tostring(scenario_name) .. ' must be a string.')
+        return
+    end
+
+    local message = start_preset_tag .. scenario_name
+    if servers and servers[1] then
+        message = message .. ',' .. table.concat(servers, ',')
+    end
+
+    output_data(message)
+end
+
 --- Stops and saves the factorio server.
 -- @usage
 -- local Server = require 'utils.server'
@@ -634,7 +649,7 @@ end
 --- The backend sets instances with data so a player
 -- can easily connect to another one via in-game.
 -- @param  data<table>
-function Public.set_instances(data)
+function Public.set_instances(data, recent)
     if not data then
         return
     end
@@ -645,6 +660,11 @@ function Public.set_instances(data)
     for id, tbl in pairs(data) do
         instances.data[id] = tbl
     end
+    instances.recent = recent or {}
+end
+
+function Public.get_recent_scenarios()
+    return instances.recent or {}
 end
 
 --- Gets each available/non-available instance
@@ -1201,6 +1221,10 @@ function Public.get_tracked_scenario()
         remove(message)
     end
 
+    if Public.is_started_by_lobby() then
+        message[#message + 1] = ',started_by_lobby'
+    end
+
     message = concat(message)
     output_data(message)
 end
@@ -1259,6 +1283,7 @@ end
 function Public.set_start_data(data)
     start_data.server_id = data.server_id
     start_data.server_name = data.server_name
+    start_data.started_by_lobby = data.started_by_lobby or start_data.started_by_lobby
 
     local start_time = start_data.start_time
     if not start_time then
@@ -1278,6 +1303,10 @@ end
 -- @return string
 function Public.get_server_name()
     return start_data.server_name or nil
+end
+
+function Public.is_started_by_lobby()
+    return start_data.started_by_lobby == true
 end
 
 --- Gets the server's paused state. False if nil.

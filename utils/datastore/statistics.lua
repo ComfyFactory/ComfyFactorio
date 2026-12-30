@@ -162,39 +162,6 @@ local try_download_data_token =
         end
     )
 
-local try_upload_data_token =
-    Token.register(
-        function (data)
-            local player_name = data.key
-            if not player_name then
-                return
-            end
-            local stats = data.value
-            local player = game.get_player(player_name)
-            if not player or not player.valid then
-                return
-            end
-
-            if ServerCommands.is_dev_server() then
-                return
-            end
-
-            if stats then
-                -- we don't want to clutter the database with players less than 10 minutes played.
-                if player.online_time <= settings.required_only_time_to_save_time then
-                    return
-                end
-
-                set_data(statistics_dataset, player_name, get_data(player))
-            else
-                local d = get_data(player)
-                if player.online_time >= settings.required_only_time_to_save_time then
-                    set_data(statistics_dataset, player_name, d)
-                end
-            end
-        end
-    )
-
 local on_player_created_token =
     Token.register(
         function (event)
@@ -277,12 +244,6 @@ function Public:try_get_data()
     return self
 end
 
--- Try to upload the player's data to the dataset
-function Public:try_upload_data()
-    try_get_data(statistics_dataset, self.name, try_upload_data_token)
-    return self
-end
-
 local nth_tick_token =
     Token.register(
         function (event)
@@ -335,7 +296,7 @@ Event.add(
 Event.add(
     e.on_player_left_game,
     function (event)
-        get_data(event.player_index):try_upload_data()
+        get_data(event.player_index):save()
     end
 )
 
@@ -356,20 +317,6 @@ Event.add(
 )
 
 Event.on_nth_tick(settings.nth_tick, upload_data)
-
-Server.on_data_set_changed(
-    statistics_dataset,
-    function (data)
-        local player = game.get_player(data.key)
-        if player and player.valid then
-            local stats = data.value
-            if stats then
-                local s = setmetatable(stats, Public.metatable)
-                statistics[data.key] = s
-            end
-        end
-    end
-)
 
 local function on_marked_for_deconstruction_on_player_mined_entity(event)
     if not event.player_index then

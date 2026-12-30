@@ -28,6 +28,13 @@ function Public.is_supporter(key)
     return this.supporters[key] ~= nil or false, this.supporters[key]
 end
 
+function Public.can_have_perks(player)
+    if not this.loaded or not next(Server.get_admins_data()) then
+        return true
+    end
+    return player.admin or Server.get_admins_data()[player.name] or Public.is_supporter(player.name)
+end
+
 --- Writes the data called back from the server into the supporter table, clearing any previous entries
 local sync_supporters_callback =
     Token.register(
@@ -42,6 +49,7 @@ local sync_supporters_callback =
             for k, v in pairs(data.entries) do
                 this.supporters[k] = v
             end
+            this.loaded = true
         end
     )
 

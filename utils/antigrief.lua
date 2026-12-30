@@ -63,6 +63,7 @@ local this =
     limit = 2000,
     admin_button_validation = {},
     robot_mining_pending = {},
+    temporarily_trusted = {},
 }
 local ammo_names =
 {
@@ -89,6 +90,55 @@ local chests =
     ['container'] = true,
     ['logistic-container'] = true
 }
+
+local covered_tiles =
+{
+    ['ammoniacal-ocean'] = true,
+    ['ammoniacal-ocean-2'] = true,
+    ['deepwater'] = true,
+    ['deepwater-green'] = true,
+    ['gleba-deep-lake'] = true,
+    ['lava'] = true,
+    ['lava-hot'] = true,
+    ['oil-ocean-deep'] = true,
+    ['oil-ocean-shallow'] = true,
+    ['water'] = true,
+    ['water-green'] = true,
+    ['water-mud'] = true,
+    ['water-shallow'] = true,
+}
+
+local vehicles =
+{
+    ['artillery-wagon'] = true,
+    ['car'] = true,
+    ['cargo-wagon'] = true,
+    ['fluid-wagon'] = true,
+    ['locomotive'] = true,
+    ['spider-vehicle'] = true,
+}
+
+local suppress_reorder = false
+
+local create_proxy_token =
+    Token.register(
+        function (event)
+            local target = event.target
+            if not (target and target.valid) or target.item_request_proxy then
+                return
+            end
+
+            target.surface.create_entity(
+                {
+                    name = 'item-request-proxy',
+                    position = target.position,
+                    force = event.force,
+                    target = target,
+                    modules = event.insert_plan,
+                    removal_plan = event.removal_plan
+                })
+        end
+    )
 
 local create_ghost_token =
     Token.register(
@@ -191,13 +241,18 @@ local function trust_connected_players()
     local trust = Session.get_trusted_table()
     local players = game.connected_players
     if not this.enabled then
+        this.temporarily_trusted = this.temporarily_trusted or {}
         for _, p in pairs(players) do
-            trust[p.name] = true
+            if not Session.get_trusted_player(p) then
+                this.temporarily_trusted[p.name] = true
+                trust[p.name] = true
+            end
         end
     else
-        for _, p in pairs(players) do
-            trust[p.name] = false
+        for name in pairs(this.temporarily_trusted or {}) do
+            trust[name] = false
         end
+        this.temporarily_trusted = {}
     end
 end
 
@@ -348,7 +403,7 @@ local function on_marked_for_deconstruction(event)
     local player = get_restricted_player(event.player_index)
     if player then
         entity.cancel_deconstruction(player.force, player)
-        player.print('You are not accustomed to deconstructing yet.', { r = 0.22, g = 0.99, b = 0.99 })
+        player.print('You are not accustomed to deconstructing yet.', { color = { r = 0.22, g = 0.99, b = 0.99 } })
     end
 end
 
@@ -363,6 +418,21 @@ local function on_pre_ghost_deconstructed(event)
         return
     end
 
+    if ghost.type == 'item-request-proxy' then
+        local target = ghost.proxy_target
+        if target and target.valid then
+            Task.set_timeout_in_ticks(5, create_proxy_token,
+                {
+                    target = target,
+                    force = ghost.force,
+                    insert_plan = ghost.insert_plan,
+                    removal_plan = ghost.removal_plan
+                })
+            player.print('You are not accustomed to deconstructing yet.', { color = { r = 0.22, g = 0.99, b = 0.99 } })
+        end
+        return
+    end
+
     local staging_surface = game.surfaces.gulag
     if not (staging_surface and staging_surface.valid) then
         return
@@ -372,7 +442,7 @@ local function on_pre_ghost_deconstructed(event)
     local backup = ghost.clone({ position = { x = 0, y = 0 }, surface = staging_surface, create_build_effect_smoke = false })
     if backup and backup.valid then
         Task.set_timeout_in_ticks(5, create_ghost_token, { ghost = backup, surface = surface, position = position })
-        player.print('You are not accustomed to deconstructing yet.', { r = 0.22, g = 0.99, b = 0.99 })
+        player.print('You are not accustomed to deconstructing yet.', { color = { r = 0.22, g = 0.99, b = 0.99 } })
     end
 end
 
@@ -399,7 +469,10 @@ local function on_player_ammo_inventory_changed(event)
     end
     if playtime < this.required_playtime then
         if this.enable_capsule_cursor_warning then
-            local nukes = player.remove_item({ name = 'atomic-bomb', count = 1000 })
+            local nukes = 0
+            for quality in pairs(prototypes.quality) do
+                nukes = nukes + player.remove_item({ name = 'atomic-bomb', count = 1000, quality = quality })
+            end
             if nukes > 0 then
                 Utils.action_warning('[Nuke]', player.name .. ' tried to equip nukes but was not trusted.')
                 damage_player(player)
@@ -416,6 +489,8 @@ local function on_player_joined_game(event)
 
     if not this.enabled then
         if not Session.get_trusted_player(player) then
+            this.temporarily_trusted = this.temporarily_trusted or {}
+            this.temporarily_trusted[player.name] = true
             Session.set_trusted_player(player)
         end
         return
@@ -448,46 +523,47 @@ local function on_player_built_tile(event)
     if not this.enabled then
         return
     end
-    local tile = event.tiles and event.tiles[1]
-    if not tile then
-        return
-    end
-    local old_name = tile.old_tile.name
-    if old_name ~= 'deepwater' and old_name ~= 'water' and old_name ~= 'water-green' then
-        return
-    end
     local player = game.get_player(event.player_index)
     if not (player and player.valid) then
         return
     end
 
-    local surface = event.surface_index
-
-    --landfill history--
+    local first_tile
+    local count = 0
+    for _, tile in pairs(event.tiles) do
+        if covered_tiles[tile.old_tile.name] then
+            first_tile = first_tile or tile
+            count = count + 1
+        end
+    end
+    if not first_tile then
+        return
+    end
 
     if not this.landfill_history then
         this.landfill_history = {}
     end
-
     if this.limit > 0 and #this.landfill_history > this.limit then
         overflow(this.landfill_history)
     end
+
     local t = abs(floor((game.tick) / 60))
     local formatted = FancyTime.short_fancy_time(t)
     local str = '[' .. formatted .. '] '
-    str = str .. player.name .. ' at X:'
-    str = str .. tile.position.x
+    str = str .. player.name .. ' covered ' .. count .. 'x ' .. first_tile.old_tile.name .. ' with ' .. event.tile.name
+    str = str .. ' at X:'
+    str = str .. floor(first_tile.position.x)
     str = str .. ' Y:'
-    str = str .. tile.position.y
+    str = str .. floor(first_tile.position.y)
     str = str .. ' '
-    str = str .. 'surface:' .. surface
+    str = str .. 'surface:' .. event.surface_index
     increment(this.landfill_history, str)
     Server.log_antigrief_data('landfill', str)
 end
 
 local function on_built_entity(event)
     local entity = event.entity
-    if not (entity and entity.valid and entity.type == 'entity-ghost') then
+    if not (entity and entity.valid and (entity.type == 'entity-ghost' or entity.type == 'tile-ghost')) then
         return
     end
 
@@ -588,10 +664,31 @@ local function on_entity_died(event)
 
     local cause = event.cause
     local name
+    local same_force = cause and cause.valid and cause.force.name == event.entity.force.name
+    local whitelisted = this.whitelist_types[event.entity.type]
+    local player
+    if (same_force or whitelisted) and cause and cause.valid then
+        local character
+        if cause.type == 'character' then
+            character = cause
+        elseif vehicles[cause.type] then
+            local driver = cause.get_driver()
+            if driver and driver.object_name == 'LuaPlayer' then
+                player = driver
+            else
+                character = driver
+            end
+        end
+        if character then
+            player = character.player or character.associated_player
+        end
+    end
 
-    if (cause and cause.name == 'character' and cause.player and cause.force.name == event.entity.force.name) then
-        local player = cause.player
+    if same_force and player then
         name = player.name
+        if cause.type ~= 'character' then
+            name = name .. ' (' .. cause.name .. ')'
+        end
 
         if not this.friendly_fire_history then
             this.friendly_fire_history = {}
@@ -608,9 +705,9 @@ local function on_entity_died(event)
             local contents = inv.get_contents()
             local item_types = ''
 
-            for n, count in pairs(contents) do
-                if n == 'explosives' then
-                    item_types = item_types .. n .. ' count: ' .. count .. ' '
+            for _, item in pairs(contents) do
+                if item.name == 'explosives' then
+                    item_types = item_types .. item.name .. ' count: ' .. item.count .. ' '
                 end
             end
 
@@ -636,7 +733,7 @@ local function on_entity_died(event)
         str = str .. 'surface:' .. event.entity.surface.index
         increment(this.friendly_fire_history, str)
         Server.log_antigrief_data('friendly_fire', str)
-    elseif this.whitelist_types[event.entity.type] then
+    elseif whitelisted then
         if cause then
             if cause.force.name ~= 'player' then
                 return
@@ -652,8 +749,8 @@ local function on_entity_died(event)
         local t = abs(floor((game.tick) / 60))
         local formatted = FancyTime.short_fancy_time(t)
         local str = '[' .. formatted .. '] '
-        if cause and cause.name == 'character' and cause.player then
-            str = str .. cause.player.name .. ' destroyed '
+        if player then
+            str = str .. player.name .. ' destroyed '
         else
             str = str .. 'someone destroyed '
         end
@@ -665,7 +762,7 @@ local function on_entity_died(event)
         str = str .. ' '
         str = str .. 'surface:' .. event.entity.surface.index
 
-        if cause and cause.name == 'character' and cause.player then
+        if player then
             increment(this.friendly_fire_history, str)
             Server.log_antigrief_data('friendly_fire', str)
         else
@@ -769,8 +866,8 @@ local function on_gui_opened(event)
         return
     end
 
-    local corpse_content = #event.entity.get_inventory(defines.inventory.character_corpse)
-    if corpse_content <= 0 then
+    local corpse_inventory = event.entity.get_inventory(defines.inventory.character_corpse)
+    if not corpse_inventory or corpse_inventory.is_empty() then
         return
     end
 
@@ -823,8 +920,8 @@ local function on_pre_player_mined_item(event)
         return
     end
 
-    local corpse_content = #entity.get_inventory(defines.inventory.character_corpse)
-    if corpse_content <= 0 then
+    local corpse_inventory = entity.get_inventory(defines.inventory.character_corpse)
+    if not corpse_inventory or corpse_inventory.is_empty() then
         return
     end
     if corpse_owner.force.name ~= player.force.name then
@@ -863,6 +960,8 @@ local function on_console_command(event)
     local valid_commands =
     {
         ['r'] = true,
+        ['reply'] = true,
+        ['w'] = true,
         ['whisper'] = true
     }
 
@@ -881,14 +980,15 @@ local function on_console_command(event)
 
     local parameters = event.parameters
 
-    local name, message = parameters:match('(%a+)%s(.*)')
-    if not message and event.command == 'whisper' then
+    local is_reply = event.command == 'r' or event.command == 'reply'
+    local name, message = parameters:match('^(%S+)%s+(.+)$')
+    if not message and not is_reply then
         return
     end
 
     local chat_message
 
-    if event.command == 'r' then
+    if is_reply then
         chat_message = ' replied: "' .. parameters .. '"'
     else
         chat_message = ' whispered: "' .. name .. ' ' .. message .. '"'
@@ -987,7 +1087,10 @@ local function on_player_cursor_stack_changed(event)
     if playtime < this.required_playtime then
         if this.enable_capsule_cursor_warning then
             if ammo_names[name] then
-                local item_to_remove = player.remove_item({ name = name, count = 1000 })
+                local item_to_remove = 0
+                for quality in pairs(prototypes.quality) do
+                    item_to_remove = item_to_remove + player.remove_item({ name = name, count = 1000, quality = quality })
+                end
                 if item_to_remove > 0 then
                     Utils.action_warning('[Capsule]', player.name .. ' equipped ' .. name .. ' but was not trusted.')
                     damage_player(player)
@@ -1046,17 +1149,10 @@ local function on_init()
     if not this.enabled then
         return
     end
-    local branch_version = '0.18.35'
-    local is_branch_18 = sub(branch_version, 3, 4)
-    local get_active_version = sub(script.active_mods.base, 3, 4)
     local default = game.permissions.get_group('Default')
-
-    is_branch_18 = is_branch_18 .. sub(branch_version, 6, 7)
-    get_active_version = get_active_version .. sub(script.active_mods.base, 6, 7)
-    if get_active_version >= is_branch_18 then
-        default.set_allows_action(defines.input_action.flush_opened_entity_fluid, false)
-        default.set_allows_action(defines.input_action.flush_opened_entity_specific_fluid, false)
-    end
+    default.set_allows_action(defines.input_action.flush_opened_entity_fluid, false)
+    default.set_allows_action(defines.input_action.flush_opened_entity_specific_fluid, false)
+    default.set_allows_action(defines.input_action.flush_opened_entity_fluid_system, false)
 end
 
 local function on_permission_group_added(event)
@@ -1100,6 +1196,10 @@ local function on_player_deconstructed_area(event)
         return
     end
 
+    if event.alt or event.selection_mode == defines.selection_mode.alt_select or event.selection_mode == defines.selection_mode.alt_reverse_select then
+        return
+    end
+
     local surface = event.surface
 
     local surface_name = this.decon_surface_blacklist
@@ -1113,11 +1213,14 @@ local function on_player_deconstructed_area(event)
     end
 
     local area = event.area
-    local count = surface.count_entities_filtered({ area = area, type = 'resource', invert = true })
-    local max_count = 0
+    local count
+    local max_count = 1
     local is_trusted = Session.get_trusted_player(player)
     if is_trusted then
+        count = surface.count_entities_filtered({ area = area, to_be_deconstructed = true })
         max_count = this.max_count_decon
+    else
+        count = surface.count_entities_filtered({ area = area, type = 'resource', invert = true })
     end
 
     if next(this.filtered_types_on_decon) then
@@ -1131,13 +1234,17 @@ local function on_player_deconstructed_area(event)
         end
     end
 
-    if count and count >= max_count then
+    if not is_trusted or count >= max_count then
+        suppress_reorder = is_trusted and true or false
         surface.cancel_deconstruct_area
         {
             area = area,
             force = player.force
         }
+        suppress_reorder = false
+    end
 
+    if count >= max_count then
         local msg = '[Deconstruct] ' .. player.name .. ' tried to deconstruct: ' .. count .. ' entities!'
         Utils.print_to(nil, msg)
         Server.to_discord_embed(msg)
@@ -1202,12 +1309,21 @@ local function on_marked_for_upgrade(event)
     local target = event.target
     if not target then return end
 
+    if get_restricted_player(event.player_index, true) then
+        local previous_target, previous_quality = event.previous_target, event.previous_quality
+        entity.cancel_upgrade(player.force, player)
+        if previous_target and entity.valid then
+            entity.order_upgrade({ force = entity.force, target = { name = previous_target.name, quality = previous_quality and previous_quality.name } })
+        end
+        player.print('You are not accustomed to upgrading yet.', { color = { r = 0.22, g = 0.99, b = 0.99 } })
+        return
+    end
 
     Public.append_scenario_history(player, entity, player.name .. ' upgraded entity (' .. entity.name .. ') to target (' .. target.name .. ')')
 end
 
 local function on_cancelled_deconstruction(event)
-    if not this.enabled or event.player_index then
+    if suppress_reorder or not this.enabled or event.player_index then
         return
     end
 
@@ -1376,17 +1492,9 @@ local function flush_robot_mining_logs()
 
             for _, cluster_id in pairs(clusters_to_process) do
                 local cluster = clusters[cluster_id]
-                if not this.mining_history then
-                    this.mining_history = {}
-                end
-
-                if this.limit > 0 and #this.mining_history > this.limit then
-                    overflow(this.mining_history)
-                end
-
-                local t = abs(floor((cluster.last_tick) / 60))
-                local formatted = FancyTime.short_fancy_time(t)
-
+                local action = cluster.action or '(robot) mined'
+                local history_key = cluster.history_key or 'mining_history'
+                local category = cluster.category or 'mining'
                 local batch_size = 100
                 local processed = 0
                 local entities_to_remove = {}
@@ -1396,25 +1504,29 @@ local function flush_robot_mining_logs()
                         break
                     end
 
-                    if this.limit > 0 and #this.mining_history > this.limit then
-                        overflow(this.mining_history)
+                    if not this[history_key] then
+                        this[history_key] = {}
+                    end
+                    if this.limit > 0 and #this[history_key] > this.limit then
+                        overflow(this[history_key])
                     end
 
+                    local t = abs(floor((game.tick) / 60))
+                    local formatted = FancyTime.short_fancy_time(t)
                     local str = '[' .. formatted .. '] '
-                    str = str .. player.name .. ' (robot) mined '
+                    str = str .. player.name .. ' ' .. action .. ' '
                     if count > 1 then
-                        str = str .. count .. 'x ' .. entity_name
-                    else
-                        str = str .. entity_name
+                        str = str .. count .. 'x '
                     end
+                    str = str .. entity_name
                     str = str .. ' at X:'
                     str = str .. floor(cluster.position.x)
                     str = str .. ' Y:'
                     str = str .. floor(cluster.position.y)
                     str = str .. ' '
                     str = str .. 'surface:' .. cluster.surface_index
-                    increment(this.mining_history, str)
-                    Server.log_antigrief_data('mining', str)
+                    increment(this[history_key], str)
+                    Server.log_antigrief_data(category, str)
 
                     entities_to_remove[entity_name] = true
                     processed = processed + 1
@@ -1443,8 +1555,133 @@ local function flush_robot_mining_logs()
 end
 
 -- This is used to track robot mining activity and flush logs when a cluster is complete.
-local function on_robot_mined_entity(event)
+local function on_player_activity(event)
     if not this.enabled then
+        return
+    end
+
+    local player
+    local action
+    local history_key = 'mining_history'
+    local category = 'mining'
+    local surface_index = event.surface_index
+    local activities = {}
+
+    if event.name == de.on_player_mined_tile then
+        action = 'mined tile'
+        for _, tile in pairs(event.tiles) do
+            activities[#activities + 1] = { name = tile.old_tile.name, position = tile.position, count = 1 }
+        end
+    elseif event.name == de.on_robot_built_tile then
+        action = '(robot) covered water with'
+        history_key = 'landfill_history'
+        category = 'landfill'
+        local first_tile
+        local count = 0
+        for _, tile in pairs(event.tiles) do
+            if covered_tiles[tile.old_tile.name] then
+                first_tile = first_tile or tile
+                count = count + 1
+            end
+        end
+        if not first_tile then
+            return
+        end
+        activities[1] = { name = event.tile.name, position = first_tile.position, count = count }
+    else
+        local entity = event.entity
+        if not entity or not entity.valid then
+            return
+        end
+        action = '(robot) mined'
+        if event.name == de.on_blueprint_settings_pasted then
+            if entity.type == 'entity-ghost' then
+                return
+            end
+            action = 'pasted blueprint settings over'
+            history_key = 'scenario_history'
+            category = 'scenario'
+        end
+        surface_index = entity.surface.index
+        activities[1] = { name = entity.name, position = entity.position, count = 1 }
+    end
+
+    if event.player_index then
+        player = game.get_player(event.player_index)
+    elseif event.robot and event.robot.valid then
+        local network = event.robot.logistic_network
+        if network and network.storage_points then
+            for _, point in pairs(network.storage_points) do
+                local owner = point and point.owner
+                if owner and owner.valid and owner.type == 'character' then
+                    player = owner.player or owner.associated_player
+                    break
+                end
+            end
+        end
+    end
+    if not player or not player.valid then
+        return
+    end
+
+    local current_tick = game.tick
+    local distance_threshold = 50
+    local time_threshold = 60
+
+    for _, activity in pairs(activities) do
+        if not this.robot_mining_pending[player.index] then
+            this.robot_mining_pending[player.index] = {}
+        end
+
+        local clusters = this.robot_mining_pending[player.index]
+        local found_cluster = nil
+        for _, cluster in pairs(clusters) do
+            if cluster.action == action and cluster.surface_index == surface_index then
+                local distance = get_distance(cluster.position, activity.position)
+                local time_diff = current_tick - cluster.last_tick
+                if distance <= distance_threshold and time_diff <= time_threshold then
+                    found_cluster = cluster
+                    break
+                end
+            end
+        end
+
+        if not found_cluster then
+            found_cluster =
+            {
+                action = action,
+                history_key = history_key,
+                category = category,
+                entities = {},
+                total_count = 0,
+                position = { x = activity.position.x, y = activity.position.y },
+                surface_index = surface_index,
+                first_tick = current_tick,
+                last_tick = current_tick
+            }
+            clusters[#clusters + 1] = found_cluster
+        end
+
+        if not found_cluster.entities[activity.name] then
+            found_cluster.entities[activity.name] = 0
+        end
+        found_cluster.entities[activity.name] = found_cluster.entities[activity.name] + activity.count
+        found_cluster.total_count = found_cluster.total_count + activity.count
+        found_cluster.last_tick = current_tick
+
+        if found_cluster.total_count >= 100 then
+            flush_robot_mining_logs()
+        end
+    end
+end
+
+local function on_player_flushed_fluid(event)
+    if not this.enabled then
+        return
+    end
+
+    local player = game.get_player(event.player_index)
+    if not player or not player.valid then
         return
     end
 
@@ -1453,73 +1690,119 @@ local function on_robot_mined_entity(event)
         return
     end
 
-    local robot = event.robot
-    if not robot or not robot.valid then
+    if not this.scenario_history then
+        this.scenario_history = {}
+    end
+    if this.limit > 0 and #this.scenario_history > this.limit then
+        overflow(this.scenario_history)
+    end
+
+    local t = abs(floor((game.tick) / 60))
+    local formatted = FancyTime.short_fancy_time(t)
+    local str = '[' .. formatted .. '] '
+    str = str .. player.name .. ' flushed ' .. floor(event.amount) .. ' ' .. event.fluid .. ' from ' .. entity.name
+    str = str .. ' at X:'
+    str = str .. floor(entity.position.x)
+    str = str .. ' Y:'
+    str = str .. floor(entity.position.y)
+    str = str .. ' '
+    str = str .. 'surface:' .. entity.surface.index
+    increment(this.scenario_history, str)
+    Server.log_antigrief_data('scenario', str)
+end
+
+local function on_player_moderated(event)
+    if not this.enabled then
         return
     end
 
-    local net_point = robot.logistic_network
-    if net_point and net_point.storage_points then
-        for _, point in pairs(net_point.storage_points) do
-            if point then
-                if point.owner and point.owner.valid and point.owner.name == 'character' then
-                    local player = point.owner.player
-                    if not player or not player.valid then
-                        return
-                    end
+    local name = event.player_name
+    local action = 'banned'
+    if event.name == de.on_player_unbanned then
+        action = 'unbanned'
+    elseif event.name == de.on_player_kicked then
+        local player = game.get_player(event.player_index)
+        if not player or not player.valid then
+            return
+        end
+        name = player.name
+        action = 'kicked'
+    end
 
-                    if not this.robot_mining_pending[player.index] then
-                        this.robot_mining_pending[player.index] = {}
-                    end
+    if not this.scenario_history then
+        this.scenario_history = {}
+    end
+    if this.limit > 0 and #this.scenario_history > this.limit then
+        overflow(this.scenario_history)
+    end
 
-                    local clusters = this.robot_mining_pending[player.index]
-                    local current_tick = game.tick
-                    local distance_threshold = 50
-                    local time_threshold = 60
-                    local entity_pos = { x = entity.position.x, y = entity.position.y }
-                    local entity_surface = entity.surface.index
-
-                    local found_cluster = nil
-                    for _, cluster in pairs(clusters) do
-                        if cluster.surface_index == entity_surface then
-                            local distance = get_distance(cluster.position, entity_pos)
-                            local time_diff = current_tick - cluster.last_tick
-                            if distance <= distance_threshold and time_diff <= time_threshold then
-                                found_cluster = cluster
-                                break
-                            end
-                        end
-                    end
-
-                    if not found_cluster then
-                        local cluster_id = #clusters + 1
-                        found_cluster =
-                        {
-                            entities = {},
-                            total_count = 0,
-                            position = { x = entity.position.x, y = entity.position.y },
-                            surface_index = entity_surface,
-                            first_tick = current_tick,
-                            last_tick = current_tick
-                        }
-                        clusters[cluster_id] = found_cluster
-                    end
-
-                    if not found_cluster.entities[entity.name] then
-                        found_cluster.entities[entity.name] = 0
-                    end
-                    found_cluster.entities[entity.name] = found_cluster.entities[entity.name] + 1
-                    found_cluster.total_count = found_cluster.total_count + 1
-                    found_cluster.last_tick = current_tick
-
-                    if found_cluster.total_count >= 100 then
-                        flush_robot_mining_logs()
-                    end
-                    return
-                end
-            end
+    local t = abs(floor((game.tick) / 60))
+    local formatted = FancyTime.short_fancy_time(t)
+    local str = '[' .. formatted .. '] '
+    str = str .. name .. ' was ' .. action
+    if event.by_player then
+        local by_player = game.get_player(event.by_player)
+        if by_player and by_player.valid then
+            str = str .. ' by ' .. by_player.name
         end
     end
+    if event.reason and event.reason ~= '' then
+        str = str .. ' (' .. event.reason .. ')'
+    end
+    increment(this.scenario_history, str)
+    Server.log_antigrief_data('scenario', str)
+end
+
+local function on_player_action(event)
+    if not this.enabled or not event.player_index then
+        return
+    end
+
+    local player = game.get_player(event.player_index)
+    if not player or not player.valid then
+        return
+    end
+
+    local action
+    if event.name == de.on_player_promoted then
+        action = 'was promoted to admin'
+    elseif event.name == de.on_player_demoted then
+        action = 'was demoted from admin'
+    elseif event.name == de.on_research_cancelled then
+        local names = {}
+        for name in pairs(event.research) do
+            names[#names + 1] = name
+        end
+        action = 'cancelled research ' .. table.concat(names, ', ')
+    else
+        if #event.actions == 0 then
+            return
+        end
+        action = 'used undo on ' .. #event.actions .. ' actions'
+        if event.name == de.on_redo_applied then
+            action = 'used redo on ' .. #event.actions .. ' actions'
+        end
+    end
+
+    if not this.scenario_history then
+        this.scenario_history = {}
+    end
+    if this.limit > 0 and #this.scenario_history > this.limit then
+        overflow(this.scenario_history)
+    end
+
+    local t = abs(floor((game.tick) / 60))
+    local formatted = FancyTime.short_fancy_time(t)
+    local str = '[' .. formatted .. '] '
+    str = str .. player.name .. ' ' .. action
+    str = str .. ' at X:'
+    str = str .. floor(player.position.x)
+    str = str .. ' Y:'
+    str = str .. floor(player.position.y)
+    str = str .. ' '
+    str = str .. 'surface:' .. player.surface.index
+    increment(this.scenario_history, str)
+    Server.log_antigrief_data('scenario', str)
 end
 
 --- This is used for the RPG module, when casting capsules.
@@ -1556,6 +1839,9 @@ function Public.reset_tables()
     this.corpse_history = {}
     this.message_history = {}
     this.cancel_crafting_history = {}
+    this.deconstruct_history = {}
+    this.scenario_history = {}
+    this.whisper_history = {}
 end
 
 --- Add entity type to the whitelist so it gets logged.
@@ -1737,6 +2023,18 @@ Event.add(de.on_console_command, on_console_command)
 Event.add(de.on_console_chat, on_console_chat)
 Event.add(de.on_player_muted, on_player_muted)
 Event.add(de.on_player_unmuted, on_player_unmuted)
-Event.add(de.on_robot_mined_entity, on_robot_mined_entity)
+Event.add(de.on_robot_mined_entity, on_player_activity)
+Event.add(de.on_robot_built_tile, on_player_activity)
+Event.add(de.on_player_mined_tile, on_player_activity)
+Event.add(de.on_blueprint_settings_pasted, on_player_activity)
+Event.add(de.on_player_flushed_fluid, on_player_flushed_fluid)
+Event.add(de.on_player_kicked, on_player_moderated)
+Event.add(de.on_player_banned, on_player_moderated)
+Event.add(de.on_player_unbanned, on_player_moderated)
+Event.add(de.on_player_promoted, on_player_action)
+Event.add(de.on_player_demoted, on_player_action)
+Event.add(de.on_undo_applied, on_player_action)
+Event.add(de.on_redo_applied, on_player_action)
+Event.add(de.on_research_cancelled, on_player_action)
 Event.add(de.on_player_created, on_player_created)
 return Public

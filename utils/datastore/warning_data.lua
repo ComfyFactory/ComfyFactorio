@@ -34,6 +34,49 @@ local function generate_warning_id()
     return game.tick .. '_' .. math.random(1000, 9999)
 end
 
+local save_warnings_token =
+    Token.register(
+        function (data)
+            local key = data.key
+            local value = data.value
+            if not key then
+                return
+            end
+
+            local unsaved = {}
+            for _, warning in ipairs(warnings[key] or {}) do
+                if warning.unsaved then
+                    unsaved[#unsaved + 1] = warning
+                end
+            end
+            if not unsaved[1] then
+                return
+            end
+
+            local player_warnings = {}
+            if type(value) == 'table' then
+                if not value[1] and value.id then
+                    value = { value }
+                end
+                for _, warning in ipairs(value) do
+                    if not warning.id then
+                        warning.id = generate_warning_id()
+                    end
+                    player_warnings[#player_warnings + 1] = warning
+                end
+            end
+            for _, warning in ipairs(unsaved) do
+                player_warnings[#player_warnings + 1] = warning
+            end
+            for _, warning in ipairs(player_warnings) do
+                warning.unsaved = nil
+            end
+
+            warnings[key] = player_warnings
+            set_data(warning_data_set, key, player_warnings)
+        end
+    )
+
 local function set_character_state(player, state)
     if not player or not player.valid then
         return false
@@ -111,7 +154,7 @@ local function draw_warning_frame(player, warning_data)
     right_flow.style.horizontally_stretchable = true
     right_flow.style.horizontal_align = 'right'
 
-    set_character_state(player, false)
+    set_character_state(player, true)
 
     local ok_button = right_flow.add
         {
@@ -172,7 +215,8 @@ local function assign_warning(offender_name, admin_name, reason)
         reason = reason,
         admin = admin_name,
         date = date,
-        accepted = false
+        accepted = false,
+        unsaved = true
     }
 
     if not warnings[offender_name] then
@@ -181,7 +225,7 @@ local function assign_warning(offender_name, admin_name, reason)
 
     table.insert(warnings[offender_name], warning_data)
 
-    set_data(warning_data_set, offender_name, warnings[offender_name])
+    try_get_data(warning_data_set, offender_name, save_warnings_token)
 
     send_warning_discord_message(offender_name, admin_name, reason, false)
 
@@ -217,15 +261,24 @@ local function accept_warning(player_name, warning_id)
     warning_data.accepted = true
     warning_data.accepted_date = Server.get_current_date_with_time()
 
-    set_data(warning_data_set, player_name, player_warnings)
+    local has_unsaved = false
+    for _, warning in ipairs(player_warnings) do
+        if warning.unsaved then
+            has_unsaved = true
+        end
+    end
 
-    warnings[player_name] = player_warnings
+    if has_unsaved then
+        try_get_data(warning_data_set, player_name, save_warnings_token)
+    else
+        set_data(warning_data_set, player_name, player_warnings)
+    end
 
     send_warning_discord_message(player_name, warning_data.admin, warning_data.reason, true)
 
     local p = game.get_player(player_name)
     if p and p.valid then
-        set_character_state(p, true)
+        set_character_state(p, false)
     end
 
     return true
@@ -266,11 +319,16 @@ local load_warning_token =
                 end
             end
 
-            warnings[key] = value
-
             if needs_save then
                 set_data(warning_data_set, key, value)
             end
+
+            for _, warning in ipairs(warnings[key] or {}) do
+                if warning.unsaved then
+                    value[#value + 1] = warning
+                end
+            end
+            warnings[key] = value
 
             show_next_warning(player)
         end
@@ -288,6 +346,7 @@ function Public.try_dl_data(key)
 end
 
 Commands.new('warn', 'Assigns a warning to a player.')
+    :require_admin()
     :add_parameter('offender', false, 'string')
     :add_parameter('reason', false, 'string')
     :require_backend()
@@ -350,6 +409,7 @@ Gui.on_click(
         accept_warning(player.name, data.warning_id)
 
         frame.destroy()
+        set_character_state(player, false)
 
         show_next_warning(player)
     end
@@ -365,31 +425,32 @@ Server.on_data_set_changed(
         local key = data.key
         local value = data.value
 
-        if not key or not value then
+        if not key then
             return
         end
 
-        if type(value) ~= 'table' then
-            warnings[key] = nil
-            return
+        local player_warnings = {}
+        if type(value) == 'table' then
+            if not value[1] and value.id then
+                value = { value }
+            end
+            for _, warning in ipairs(value) do
+                if not warning.id then
+                    warning.id = generate_warning_id()
+                end
+                player_warnings[#player_warnings + 1] = warning
+            end
         end
-
-        if not value[1] and value.id then
-            value = { value }
-        end
-
-        if not value[1] then
-            warnings[key] = nil
-            return
-        end
-
-        for _, warning in ipairs(value) do
-            if not warning.id then
-                warning.id = generate_warning_id()
+        for _, warning in ipairs(warnings[key] or {}) do
+            if warning.unsaved then
+                player_warnings[#player_warnings + 1] = warning
             end
         end
 
-        warnings[key] = value
+        warnings[key] = nil
+        if player_warnings[1] then
+            warnings[key] = player_warnings
+        end
 
         local player = game.get_player(key)
         if player and player.valid then

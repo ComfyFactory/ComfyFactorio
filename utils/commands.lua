@@ -476,13 +476,11 @@ local function execute(event)
             local param = conv(parameters[index_count])
             local value, err = handler(param)
 
-            if err and not param_data.optional and param == nil then
-                return reject(err)
-            elseif err and param_data.optional and param ~= nil then
+            if err and (not param_data.optional or param ~= nil) then
                 return reject(err)
             end
 
-            table.insert(handled_parameters, value)
+            handled_parameters[index_count] = value
             index_count = index_count + 1
         end
     end
@@ -491,7 +489,7 @@ local function execute(event)
     local callback = Task.get(command_data.callback)
     local success, err
     if not command_data.skip_param then
-        success, err = pcall(callback, player, unpack(handled_parameters))
+        success, err = pcall(callback, player, unpack(handled_parameters, 1, index_count - 1))
     else
         success, err = pcall(callback, player, event.parameter)
     end

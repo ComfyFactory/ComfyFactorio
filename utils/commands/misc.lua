@@ -169,7 +169,7 @@ Commands.new('remove_offline_players', 'Remove offline players.')
             end
 
             for _, p in pairs(game.players) do
-                if p.last_online < converted_hours then
+                if not p.connected and game.tick - p.last_online >= converted_hours then
                     count = count + 1
                     remove_players[#remove_players + 1] = p.name
 
@@ -183,6 +183,9 @@ Commands.new('remove_offline_players', 'Remove offline players.')
                 end
             end
 
+            if #remove_players > 0 then
+                Task.set_timeout_in_ticks(tick + 2, remove_offline_players_token, { list = remove_players })
+            end
 
             local message = player.name .. ' scheduled ' .. surface.name .. ' for offline player removal of count: ' .. count .. '.'
             game.print(mapkeeper .. ' ' .. message)
@@ -412,7 +415,7 @@ Commands.new('creative', 'Enables creative_mode.')
 
                 force.enable_all_prototypes()
                 for _, _player in pairs(game.connected_players) do
-                    player.cheat_mode = true
+                    _player.cheat_mode = true
                     if _player.character ~= nil then
                         Public.insert_all_items(_player)
                     end
@@ -426,7 +429,7 @@ Commands.new('creative', 'Enables creative_mode.')
                 this.creative_enabled = false
 
                 for _, _player in pairs(game.connected_players) do
-                    Public.remove_all_items(player)
+                    Public.remove_all_items(_player)
                     _player.cheat_mode = false
                 end
             end

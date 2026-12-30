@@ -104,7 +104,9 @@ Event.add(
             return
         end
 
-        Public.fetch(player.name)
+        if Supporters.can_have_perks(player) then
+            Public.fetch(player.name)
+        end
     end
 )
 

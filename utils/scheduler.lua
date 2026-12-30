@@ -155,12 +155,16 @@ function Task:run(current_tick)
 
     local cb, name = self:get_callback()
     self._name = self._name or name or self._name
+    self._completed = true
 
     if cb then
-        cb(self._data or {}, self)
+        if _DEBUG then
+            cb(self._data or {}, self)
+        else
+            return (xpcall(cb, function (err) log('\n\t' .. debug.traceback(err)) end, self._data or {}, self))
+        end
     end
 
-    self._completed = true
     return true
 end
 
@@ -178,7 +182,11 @@ function Task:run_interval(current_tick)
         self._name = self._name or name or self._name
 
         if cb then
-            cb(self._data or {}, self)
+            if _DEBUG then
+                cb(self._data or {}, self)
+            else
+                return (xpcall(cb, function (err) log('\n\t' .. debug.traceback(err)) end, self._data or {}, self))
+            end
         end
         return true
     end
@@ -289,8 +297,8 @@ Event.add(defines.events.on_tick,
             t = t
 
             if not t._interval and t._tick and t._tick <= tick and not t._completed then
-                local ran = t:run(tick)
                 table.remove(this.tasks, i)
+                local ran = t:run(tick)
 
                 if ran then
                     schedule_next_in_dfs(t, tick)
@@ -318,13 +326,15 @@ Event.add(defines.events.on_tick,
             return
         end
 
-        for i = 1, #this.intervals do
+        local i = 1
+        while i <= #this.intervals do
             local t = this.intervals[i]
             ---@class Task
             t = t
 
             if t._interval and not t._completed then
                 t:run_interval(tick)
+                i = i + 1
             else
                 table.remove(this.intervals, i)
             end

@@ -114,24 +114,28 @@ end
 local function on_tick()
     local tick = game.tick
 
-    for _ = 1, get_task_per_tick(tick) do
+    local budget = get_task_per_tick(tick)
+    while budget > 0 do
         local task = Queue_peek(task_queue)
-        if task ~= nil then
-            local func = Token_get(task.func_token)
-            local success, result = xpcall(func, handler_error, task.params)
-            if not success then
-                if _DEBUG then
-                    error(result)
-                else
-                    log(result)
-                end
-                Queue_pop(task_queue)
-                primitives.total_task_weight = primitives.total_task_weight - task.weight
-            elseif not result then
-                Queue_pop(task_queue)
-                primitives.total_task_weight = primitives.total_task_weight - task.weight
-            end
+        if task == nil then
+            break
         end
+
+        local func = Token_get(task.func_token)
+        local success, result, cost = xpcall(func, handler_error, task.params)
+        if not success then
+            if _DEBUG then
+                error(result)
+            else
+                log(result)
+            end
+            Queue_pop(task_queue)
+            primitives.total_task_weight = primitives.total_task_weight - task.weight
+        elseif not result then
+            Queue_pop(task_queue)
+            primitives.total_task_weight = primitives.total_task_weight - task.weight
+        end
+        budget = budget - (success and cost or 1)
     end
 
     local callback = PriorityQueue_peek(callbacks)
@@ -241,6 +245,14 @@ function Task.queue_task(func_token, params, weight)
     weight = weight or 1
     primitives.total_task_weight = primitives.total_task_weight + weight
     Queue_push(task_queue, { func_token = func_token, params = params, weight = weight })
+
+    local task_per_tick = floor(log10(primitives.total_task_weight + 1)) * primitives.task_queue_speed
+    if task_per_tick < 1 then
+        task_per_tick = 1
+    end
+    if task_per_tick > primitives.task_per_tick then
+        primitives.task_per_tick = task_per_tick
+    end
 end
 
 function Task.get_queue_tasks(func_token)

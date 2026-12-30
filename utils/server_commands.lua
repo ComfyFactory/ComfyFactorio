@@ -58,6 +58,7 @@ ServerCommands.events =
 
     -- role events
     on_role_change = Event.generate_event_name('on_role_change'),
+    on_start_scenario_refused = Event.generate_event_name('on_start_scenario_refused'),
 }
 
 local Poll =
@@ -85,6 +86,10 @@ ServerCommands.get_tracked_scenario = Server.get_tracked_scenario
 
 function ServerCommands.server_started()
     script.raise_event(ServerCommands.events.on_server_started, {})
+end
+
+function ServerCommands.start_scenario_refused(data)
+    script.raise_event(ServerCommands.events.on_start_scenario_refused, { scenario = data.scenario, server_name = data.server_name, no_server = data.no_server })
 end
 
 function ServerCommands.changes_detected()
