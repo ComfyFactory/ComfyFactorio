@@ -99,7 +99,7 @@ local function set_bar(min, max, render_object, mana)
     end
     local m = 0
     if max > 0 then
-        m = min / max
+        m = math.max(0, math.min(1, min / max))
     end
     local x_scale = render_object.y_scale * 8
     render_object.x_scale = x_scale * m
@@ -180,6 +180,7 @@ local function has_health_boost(entity, damage, final_damage_amount, cause)
             local final_health = Math.round(entity.max_health * m)
 
             health_pool[1] = Math.round(health_pool[1] + final_damage_amount)
+            BiterHealthBooster.add_damage_dealt(entity, cause and cause.force, 'physical', damage - final_damage_amount, health_pool[1] - final_damage_amount)
             health_pool[1] = Math.round(health_pool[1] - damage)
 
             --Set entity health relative to health pool
@@ -232,6 +233,7 @@ local function set_health_boost(entity, damage, cause)
             local m = health_pool[1] / max_health
             local final_health = Math.round(entity.max_health * m)
 
+            BiterHealthBooster.add_damage_dealt(entity, cause and cause.force, 'physical', damage, health_pool[1])
             health_pool[1] = Math.round(health_pool[1] - damage)
 
             --Set entity health relative to health pool
@@ -488,8 +490,6 @@ function Public.reward_mana(player, mana_to_add)
         return
     end
 
-    mana_to_add = Math.floor(mana_to_add)
-
     if not rpg_t then
         return
     end
@@ -522,7 +522,7 @@ function Public.reward_mana(player, mana_to_add)
         return
     end
 
-    rpg_t.mana = rpg_t.mana + mana_to_add
+    rpg_t.mana = Math.min(rpg_t.mana_max, Math.round((rpg_t.mana + mana_to_add) * 10) / 10)
 end
 
 function Public.update_health(player)
@@ -1480,15 +1480,12 @@ function Public.register_cooldown_for_player(player, spell)
         return
     end
 
-    if not rpg_t.cooldown_enabled then
-        rpg_t.cooldown_enabled = true
-    end
-
     local player_spell = rpg_t.cooldowns and rpg_t.cooldowns[spell.entityName]
-    if not player_spell or not type(player_spell) == 'table' then
-        rpg_t.cooldowns[spell.entityName] = nil
+    if not player_spell then
         return
     end
+
+    rpg_t.cooldown_enabled = true
 
     local delay = player_spell.delay
     if not delay then
@@ -1787,7 +1784,7 @@ end
 function Public.global_pool(players, count)
     local rpg_extra = Public.get('rpg_extra')
 
-    if not rpg_extra.global_pool then
+    if not rpg_extra.global_pool or count < 1 then
         return
     end
 
@@ -1804,6 +1801,7 @@ function Public.global_pool(players, count)
     end
 
     local share = pool / count
+    local leftover = share / 10
 
     Public.debug_log('RPG - Share per player:' .. share)
 
@@ -1814,20 +1812,19 @@ function Public.global_pool(players, count)
                 Public.gain_xp(p, share, false, true)
                 Public.xp_effects(p)
             else
-                share = share / 10
-                rpg_extra.leftover_pool = rpg_extra.leftover_pool + share
-                Public.debug_log('RPG - player capped: ' .. p.name .. '. Amount to pool:' .. share)
+                rpg_extra.leftover_pool = rpg_extra.leftover_pool + leftover
+                Public.debug_log('RPG - player capped: ' .. p.name .. '. Amount to pool:' .. leftover)
             end
         else
             local message = ({ 'rpg_functions.pool_reward', p.name })
             Alert.alert_player_warning(p, 10, message)
-            share = share / 10
-            rpg_extra.leftover_pool = rpg_extra.leftover_pool + share
-            Public.debug_log('RPG - player AFK: ' .. p.name .. '. Amount to pool:' .. share)
+            rpg_extra.leftover_pool = rpg_extra.leftover_pool + leftover
+            Public.debug_log('RPG - player AFK: ' .. p.name .. '. Amount to pool:' .. leftover)
         end
     end
 
     rpg_extra.global_pool = Math.round(rpg_extra.leftover_pool or 0, 8)
+    rpg_extra.leftover_pool = 0
 end
 
 local damage_player_over_time_token =

@@ -1428,6 +1428,9 @@ local function tick()
             regen_mana_player(players)
         end
         Public.update_cooldown(players)
+        for i = 1, count do
+            Public.update_bonus_stats(players[i])
+        end
 
         local pets = Public.get('pets')
         if pets then

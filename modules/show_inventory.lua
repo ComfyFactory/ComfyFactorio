@@ -88,20 +88,6 @@ local function get_target_player(index)
     return viewingPlayer
 end
 
-local function watching_inventory(player)
-    for index, data in pairs(this.data) do
-        if data and data.player_opened == player.index then
-            local source_player = game.get_player(index)
-            if not source_player or not source_player.valid then
-                return false
-            else
-                return source_player, data
-            end
-        end
-    end
-    return false
-end
-
 local function player_opened(player)
     local data = get_player_data(player)
 
@@ -431,21 +417,19 @@ local function update_gui(event)
         return
     end
 
-    local source_player, source_data = watching_inventory(player)
-    if not source_player or not source_data then
-        return
-    end
-
-    local frame = Public.get_active_frame(source_player)
-    if frame and frame.valid then
-        if player.controller_type == defines.controllers.remote then
-            source_player.print('[Inventory] ' .. player.name .. ' switched to remote-view. We cannot track inventory changes.')
-            close_player_inventory(source_player)
-            return
-        end
-        local callback = get_inventory_type(player, source_data.last_tab)
-        if frame.name == source_data.last_tab .. 'tab' then
-            redraw_inventory(frame, source_player, player, source_data.last_tab, callback)
+    for index, source_data in pairs(this.data) do
+        if source_data.player_opened == player.index then
+            local source_player = game.get_player(index)
+            local frame = source_player and source_player.valid and Public.get_active_frame(source_player)
+            if frame and frame.valid then
+                if player.controller_type == defines.controllers.remote then
+                    source_player.print('[Inventory] ' .. player.name .. ' switched to remote-view. We cannot track inventory changes.')
+                    close_player_inventory(source_player)
+                elseif frame.name == source_data.last_tab .. 'tab' then
+                    local callback = get_inventory_type(player, source_data.last_tab)
+                    redraw_inventory(frame, source_player, player, source_data.last_tab, callback)
+                end
+            end
         end
     end
 end

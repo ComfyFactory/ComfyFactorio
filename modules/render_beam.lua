@@ -50,6 +50,7 @@ local sqrt = math.sqrt
 local random = math.random
 local remove = table.remove
 local speed = 0.06
+local beam_sprite = 'utility/light_medium'
 
 --- Draws a new render.
 ---@return table|nil
@@ -63,7 +64,7 @@ function Public:new_render()
         self.render_id.destroy()
     end
 
-    self.render_id = rendering.draw_sprite { target = self.position, sprite = self.sprite, surface = surface }
+    self.render_id = rendering.draw_sprite { target = self.position, sprite = beam_sprite, surface = surface }
     return self
 end
 
@@ -110,8 +111,8 @@ function Public:set_render_scalar_size()
         return self:validate()
     end
 
-    self.render_id.y_scale = 3.5 -- 1.5
-    self.render_id.x_scale = 7 -- 2
+    self.render_id.y_scale = 6.8
+    self.render_id.x_scale = 5.3
     self.render_id.color = { r = 1, g = 0.7, b = 0.7 }
 end
 
@@ -313,7 +314,11 @@ function Public:remove_render()
     self:destroy_render()
     self:destroy_chart()
 
-    remove(this.renders, self.id)
+    for id = #this.renders, 1, -1 do
+        if this.renders[id] == self then
+            remove(this.renders, id)
+        end
+    end
     return self
 end
 
@@ -406,7 +411,7 @@ Event.add(
 
         local tick = game.tick
 
-        for id = 1, #this.renders, 1 do
+        for id = #this.renders, 1, -1 do
             local render = this.renders[id]
             if render then
                 if render.delayed then

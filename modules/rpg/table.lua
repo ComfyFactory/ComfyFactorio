@@ -65,7 +65,7 @@ Public.die_cause =
     ['fluid-turret'] = true
 }
 
-Public.nth_tick = 18001
+Public.nth_tick = 18000
 Public.visuals_delay = 1800
 Public.xp_floating_text_color = { 157, 157, 157 }
 
@@ -172,7 +172,7 @@ function Public.reset_table(migrate)
         ['iron-gear-wheel'] = true,
         ['pipe'] = true
     }
-    this.tweaked_crafting_items_enabled = true
+    this.rpg_extra.tweaked_crafting_items_enabled = true
     this.pets = {}
     if not migrate then
         this.rpg_t = {}
@@ -528,13 +528,13 @@ function Public.tweaked_crafting_items(tbl)
         return
     end
 
-    if type(type) ~= 'table' then
+    if type(tbl) ~= 'table' then
         return
     end
 
-    this.tweaked_crafting_items = tbl
+    this.rpg_extra.tweaked_crafting_items = tbl
 
-    return this.tweaked_crafting_items
+    return this.rpg_extra.tweaked_crafting_items
 end
 
 function Public.migrate_new_rpg_tbl(player)
