@@ -12,6 +12,9 @@ Public.buried_enemies = Buried_enemies
 local Commands = require 'modules.wave_defense.commands'
 Public.commands = Commands
 
+local Wave_Modes = require 'modules.wave_defense.wave_modes'
+Public.wave_modes = Wave_Modes
+
 local Pause_Waves = require 'modules.wave_defense.pause_waves'
 Public.pause_waves = Pause_Waves
 

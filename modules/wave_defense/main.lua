@@ -10,9 +10,12 @@ local Tactics = require 'modules.wave_defense.tactics'
 local Task = require 'utils.task_token'
 
 Collapse.read_tables_only = true
+require 'modules.wave_defense.wave_lanes'
 
 local raise = Event.raise
 local check_if_near_target
+local chase_distance = 40
+local chase_cooldown = 900
 
 local function valid(userdata)
     if not (userdata and userdata.valid) then
@@ -248,16 +251,19 @@ local function refresh_active_unit_threat()
     local active_biter_threat = Public.get('active_biter_threat')
     local generated_units = Public.get('generated_units')
     Public.debug_print('refresh_active_unit_threat - current value ' .. active_biter_threat)
+    local biter_health_boost = BiterHealthBooster.get('biter_health_boost')
     local biter_threat = 0
+    local biter_count = 0
     for k, biter in pairs(generated_units.active_biters) do
         if valid(biter.entity) then
-            biter_threat = biter_threat + threat_values[biter.entity.name]
+            biter_threat = biter_threat + (biter.threat or (threat_values[biter.entity.name] or 1) * biter_health_boost)
+            biter_count = biter_count + 1
         else
             generated_units.active_biters[k] = nil
         end
     end
-    local biter_health_boost = BiterHealthBooster.get('biter_health_boost')
-    Public.set('active_biter_threat', Math.round(biter_threat * biter_health_boost, 2))
+    Public.set('active_biter_count', biter_count)
+    Public.set('active_biter_threat', Math.round(biter_threat, 2))
     Public.debug_print('refresh_active_unit_threat - new value ' .. active_biter_threat)
     if generated_units.unit_group_pos.index > 500 then
         generated_units.unit_group_pos.positions = {}
@@ -284,7 +290,6 @@ local function time_out_biters()
     local generated_units = Public.get('generated_units')
     local active_biter_count = Public.get('active_biter_count')
     local max_active_biters = Public.get('max_active_biters')
-    local active_biter_threat = Public.get('active_biter_threat')
     local valid_enemy_forces = Public.get('valid_enemy_forces')
     local threat_values = Public.get('threat_values')
 
@@ -299,13 +304,18 @@ local function time_out_biters()
     local biter_health_boost = BiterHealthBooster.get('biter_health_boost')
     local max_biter_age = Public.get('max_biter_age')
     local tick = game.tick
+    local removed_count = 0
+    local removed_threat = 0
 
     for k, biter in pairs(generated_units.active_biters) do
         if not is_unit_valid(biter, max_biter_age, tick) then
-            Public.set('active_biter_count', active_biter_count - 1)
+            removed_count = removed_count + 1
+            removed_threat = removed_threat + (biter.threat or 0)
             local entity = biter.entity
             if entity and entity.valid then
-                Public.set('active_biter_threat', active_biter_threat - Math.round(threat_values[entity.name] * biter_health_boost, 2))
+                if not biter.threat then
+                    removed_threat = removed_threat + (threat_values[entity.name] or 1) * biter_health_boost
+                end
                 if valid_enemy_forces[entity.force.name] then
                     destroy_tracked_entity(entity)
                 end
@@ -313,6 +323,13 @@ local function time_out_biters()
             Public.debug_print('time_out_biters: ' .. k .. ' got deleted.')
             generated_units.active_biters[k] = nil
         end
+    end
+
+    if removed_count > 0 then
+        local biter_count = Public.get('active_biter_count')
+        local biter_threat = Public.get('active_biter_threat')
+        Public.set('active_biter_count', Math.max(0, biter_count - removed_count))
+        Public.set('active_biter_threat', Math.max(0, Math.round(biter_threat - removed_threat, 2)))
     end
 end
 
@@ -524,16 +541,15 @@ track_segmented_unit_token =
             if event.is_boss then
                 generated_units.boss_units = generated_units.boss_units or {}
                 table.insert(generated_units.boss_units, head)
-            else
-                generated_units.active_biters[head.unit_number] = { entity = head, spawn_tick = game.tick }
             end
+            generated_units.active_biters[head.unit_number] = { entity = head, spawn_tick = game.tick, threat = event.threat }
 
             Public.set('active_biter_count', Public.get('active_biter_count') + 1)
             Public.set('active_biter_threat', Public.get('active_biter_threat') + event.threat)
         end
     )
 
-local function spawn_biter(surface, position, fs, is_boss_biter, unit_settings, only_spitters, spawn_context)
+local function spawn_biter(surface, position, fs, is_boss_biter, unit_settings, only_spitters, spawn_context, block_segmented)
     if not (fs and fs.bypass) and not is_boss_biter and not can_units_spawn() then
         return false
     end
@@ -574,19 +590,7 @@ local function spawn_biter(surface, position, fs, is_boss_biter, unit_settings, 
     if Public.get('enable_random_spawn_positions') then
         local offset_x = Math.random(1, 10)
         local offset_y = Math.random(1, 10)
-        if Public.get('spawn_along_x') then
-            position =
-            {
-                x = position.x + offset_x,
-                y = (Math.random(1, 3) == 1) and (-1 * (position.y + offset_y)) or (position.y + offset_y)
-            }
-        else
-            position =
-            {
-                x = (Math.random(1, 3) == 1) and (-1 * (position.x + offset_x)) or (position.x + offset_x),
-                y = position.y + offset_y
-            }
-        end
+        position = { x = position.x + offset_x, y = position.y + offset_y }
     end
 
     position = surface.find_non_colliding_position('steel-chest', position, 3, 1) or old_position
@@ -595,24 +599,25 @@ local function spawn_biter(surface, position, fs, is_boss_biter, unit_settings, 
     local force = spawn_context and spawn_context.force or (es_settings.enabled and es_settings.force_name) or 'enemy'
 
     local entity_data = { name = name, position = position, force = force }
-    if not surface.can_place_entity(entity_data) then return false end
+    if not surface.can_place_entity(entity_data) then return false, 'blocked' end
 
     local proto = prototypes.entity[name]
     local biter
     if proto and proto.type == 'segmented-unit' then
+        if block_segmented then return false, 'blocked' end
         local unit = surface.create_segmented_unit({ name = name, position = position, force = force })
-        if not (unit and unit.valid) then return false end
+        if not (unit and unit.valid) then return false, 'blocked' end
         Task.set_timeout_in_ticks(1, track_segmented_unit_token, {
             unit = unit,
             is_boss = is_boss_biter,
             threat = Math.round((threat_values[name] or 1) * boosted_health, 2),
             tries = 0
         })
-        return false
+        return false, 'segmented'
     else
         biter = surface.create_entity(entity_data)
     end
-    if not (biter and biter.valid) then return false end
+    if not (biter and biter.valid) then return false, 'blocked' end
 
     if biter.type == 'unit' or biter.type == 'spider-unit' then
         biter.ai_settings.allow_destroy_when_commands_fail = true
@@ -668,14 +673,13 @@ local function spawn_biter(surface, position, fs, is_boss_biter, unit_settings, 
     if is_boss_biter then
         generated_units.boss_units = generated_units.boss_units or {}
         table.insert(generated_units.boss_units, biter)
-    else
-        generated_units.active_biters[biter.unit_number] = { entity = biter, spawn_tick = game.tick }
     end
 
-    Public.set('active_biter_count', Public.get('active_biter_count') + 1)
+    local threat = Math.round((threat_values[name] or 1) * boosted_health, 2)
+    generated_units.active_biters[biter.unit_number] = { entity = biter, spawn_tick = game.tick, threat = threat }
 
-    local threat = (threat_values[name] or 1) * boosted_health
-    Public.set('active_biter_threat', Public.get('active_biter_threat') + Math.round(threat, 2))
+    Public.set('active_biter_count', Public.get('active_biter_count') + 1)
+    Public.set('active_biter_threat', Public.get('active_biter_threat') + threat)
 
     return biter
 end
@@ -919,7 +923,11 @@ local function set_next_wave()
         event_data.boss_wave = true
         Public.set('boss_wave_warning', true)
         local alert_boss_wave = Public.get('alert_boss_wave')
-        local spawn_position = get_spawn_pos()
+        local wave_lanes = Public.get('wave_lanes')
+        local spawn_position = wave_lanes and wave_lanes.position
+        if not spawn_position or Public.hides_wave_plan() then
+            spawn_position = get_spawn_pos()
+        end
         if alert_boss_wave then
             local msg = 'Boss Wave: ' .. wave_number
             local pos =
@@ -956,6 +964,12 @@ local function set_next_wave()
         Public.set('next_wave', game.tick + wave_interval)
     end
 
+    local wave_pulse = Public.get('wave_pulse')
+    if wave_pulse then
+        Public.set('wave_pulse_groups', Math.clamp(2 + Math.floor(wave_number / 300), 2, 4))
+    end
+
+    Public.update_wave_lane()
     raise(ServerCommands.events.on_wave_created, event_data)
 end
 
@@ -1099,7 +1113,9 @@ local function get_main_command(group)
     Public.debug_print('get_commmands - distance_to_target:' .. distance_to_target .. ' steps:' .. steps)
     Public.debug_print('get_commmands - vector ' .. vector[1] .. '_' .. vector[2])
 
-    Tactics.add_tactical_waypoint(commands, group, target_position)
+    if not Public.add_wave_lane_arc(commands, group, target_position) then
+        Tactics.add_tactical_waypoint(commands, group, target_position)
+    end
     local flanking = #commands > 0
     -- A flank replaces straight approach probes, which would otherwise lead backwards.
     if not flanking then
@@ -1218,6 +1234,11 @@ local function command_to_main_target(group, bypass)
     if valid(group) then
         group.start_moving()
         generated_units.unit_group_last_command[group.unique_id] = game.tick
+        local target = Public.get('target')
+        if valid(target) then
+            generated_units.unit_group_targets = generated_units.unit_group_targets or {}
+            generated_units.unit_group_targets[group.unique_id] = { x = target.position.x, y = target.position.y }
+        end
     end
 end
 
@@ -1323,6 +1344,11 @@ local function process_group_tactics()
             if not valid(groups[id]) then generated_units.group_tactics[id] = nil end
         end
     end
+    if generated_units.unit_group_targets then
+        for id in pairs(generated_units.unit_group_targets) do
+            if not valid(groups[id]) then generated_units.unit_group_targets[id] = nil end
+        end
+    end
     if #ids == 0 then return end
     table.sort(ids)
 
@@ -1331,7 +1357,19 @@ local function process_group_tactics()
     for _ = 1, Math.min(4, #ids) do
         cursor = cursor % #ids + 1
         local group = groups[ids[cursor]]
-        if Tactics.update_group_tactics(group, target, game.tick) then
+        local retry = Tactics.update_group_tactics(group, target, game.tick)
+        if not retry and valid(group) and valid(target) then
+            local id = group.unique_id
+            local last_target = generated_units.unit_group_targets and generated_units.unit_group_targets[id]
+            local last_command = generated_units.unit_group_last_command[id]
+            local tactics = generated_units.group_tactics and generated_units.group_tactics[id]
+            if last_target and not (last_command and last_command + chase_cooldown > game.tick) and not (tactics and tactics.target) then
+                local dx = target.position.x - last_target.x
+                local dy = target.position.y - last_target.y
+                retry = dx * dx + dy * dy >= chase_distance * chase_distance
+            end
+        end
+        if retry then
             command_to_main_target(group, true)
         end
     end
@@ -1340,21 +1378,31 @@ end
 
 local function spawn_group_members(group, surface, position, count, fs, boss, unit_settings, only_spitters, spawn_context)
     local spawned = 0
-    for _ = 1, count do
-        if not valid(group) then break end
-        local biter = spawn_biter(surface, position, fs, boss, unit_settings, only_spitters, spawn_context)
-        if not biter then break end
-
-        if string.find(biter.name, 'demolisher') then
-            Public.debug_print('spawn_group_members - demolisher was spawned but cannot be controlled')
-        else
-            group.add_member(biter)
+    local segmented = spawn_context and spawn_context.segmented or false
+    for _ = 1, count * 3 do
+        if spawned >= count then break end
+        if not valid(group) then return spawned, true end
+        local biter, reason = spawn_biter(surface, position, fs, boss, unit_settings, only_spitters, spawn_context, segmented)
+        if biter then
+            if string.find(biter.name, 'demolisher') then
+                Public.debug_print('spawn_group_members - demolisher was spawned but cannot be controlled')
+            else
+                group.add_member(biter)
+            end
+            spawned = spawned + 1
+            raise(ServerCommands.events.on_entity_created,
+                { entity = biter, boss_unit = boss, unit_group = spawn_context and group or nil })
+        elseif reason == 'segmented' then
+            spawned = spawned + 1
+            segmented = true
+            if spawn_context then
+                spawn_context.segmented = true
+            end
+        elseif reason ~= 'blocked' then
+            return spawned, true
         end
-        spawned = spawned + 1
-        raise(ServerCommands.events.on_entity_created,
-            { entity = biter, boss_unit = boss, unit_group = spawn_context and group or nil })
     end
-    return spawned
+    return spawned, false
 end
 
 local function finish_spawn_stream(generated_units, id, stream)
@@ -1380,11 +1428,11 @@ local function process_pending_spawns()
             finish_spawn_stream(generated_units, id, stream)
         elseif game.tick >= stream.next_spawn_tick then
             local count = Math.min(stream.batch_size, stream.remaining)
-            local spawned = spawn_group_members(group, stream.surface, stream.position, count, nil, false,
+            local _, stopped = spawn_group_members(group, stream.surface, stream.position, count, nil, false,
                 stream.unit_settings, nil, stream.context)
-            stream.remaining = stream.remaining - spawned
+            stream.remaining = stream.remaining - count
             if valid(group) and #group.members > 0 then group.start_moving() end
-            if spawned < count or stream.remaining <= 0 then
+            if stopped or stream.remaining <= 0 then
                 finish_spawn_stream(generated_units, id, stream)
             else
                 stream.next_spawn_tick = game.tick + Math.random(60, 120)
@@ -1421,16 +1469,34 @@ local function spawn_unit_group(fs, only_bosses)
     local surface = game.surfaces[Public.get('surface_index')]
     local remove_entities = Public.get('remove_entities')
 
-    set_group_spawn_position(surface)
-    local spawn_position = get_spawn_pos()
-    if not spawn_position then return end
+    local spawn_position = not fs and Public.pick_wave_lane_position(surface)
+    if not spawn_position then
+        set_group_spawn_position(surface)
+        spawn_position = get_spawn_pos()
+        if not spawn_position then return end
 
-    if check_if_near_target(spawn_position) then
-        spawn_position = normalize_spawn_position()
-        debug('cannot spawn unit group near target')
-        if not spawn_position then
-            debug('spawn_position was invalid')
-            return
+        if check_if_near_target(spawn_position) then
+            spawn_position = normalize_spawn_position()
+            debug('cannot spawn unit group near target')
+            if not spawn_position then
+                debug('spawn_position was invalid')
+                return
+            end
+        end
+
+        local enable_random_spawn_positions = Public.get('enable_random_spawn_positions')
+        if not fs and enable_random_spawn_positions and Math.random(1, 3) == 1 then
+            local spawn_along_x = Public.get('spawn_along_x')
+            local mirrored = { x = -spawn_position.x, y = spawn_position.y }
+            if spawn_along_x then
+                mirrored = { x = spawn_position.x, y = -spawn_position.y }
+            end
+            if surface.is_chunk_generated({ Math.floor(mirrored.x / 32), Math.floor(mirrored.y / 32) }) then
+                mirrored = surface.find_non_colliding_position('stone-furnace', mirrored, 32, 1)
+                if mirrored and not check_if_near_target(mirrored) then
+                    spawn_position = mirrored
+                end
+            end
         end
     end
 
@@ -1485,37 +1551,8 @@ local function spawn_unit_group(fs, only_bosses)
     local stream
     local boss_wave = Public.get('boss_wave')
     if not fs or not fs.random_bosses then
-        if not boss_wave and not only_bosses then
-            if not fs then
-                local batch_size = Math.max(1, Math.ceil(group_size / Math.random(4, 8)))
-                local context =
-                {
-                    wave_number = wave_number,
-                    force = force,
-                    biter_raffle = table.deep_copy(Public.get('biter_raffle')),
-                    spitter_raffle = table.deep_copy(Public.get('spitter_raffle'))
-                }
-                local unit_settings = table.deep_copy(event_data.unit_settings)
-                event_data.incremental = true
-                local spawned = spawn_group_members(unit_group, surface, spawn_position, Math.min(batch_size, group_size),
-                    nil, false, unit_settings, nil, context)
-                if spawned == batch_size and spawned < group_size then
-                    stream =
-                    {
-                        unit_group = unit_group,
-                        surface = surface,
-                        position = { x = spawn_position.x, y = spawn_position.y },
-                        context = context,
-                        unit_settings = unit_settings,
-                        event_data = event_data,
-                        batch_size = batch_size,
-                        remaining = group_size - spawned,
-                        next_spawn_tick = game.tick + Math.random(60, 120)
-                    }
-                end
-            else
-                spawn_units(group_size, false)
-            end
+        if fs and not boss_wave and not only_bosses then
+            spawn_units(group_size, false)
         end
 
         if boss_wave or only_bosses then
@@ -1529,6 +1566,38 @@ local function spawn_unit_group(fs, only_bosses)
 
             spawn_units(count, true, es_settings.only_spitters)
             Public.set('boss_wave', false)
+        end
+
+        local wave_pulse = Public.get('wave_pulse')
+        if not fs and (not event_data.boss_wave or wave_pulse) then
+            local biter_raffle = Public.get('biter_raffle')
+            local spitter_raffle = Public.get('spitter_raffle')
+            local batch_size = Math.max(1, Math.ceil(group_size / Math.random(4, 8)))
+            local context =
+            {
+                wave_number = wave_number,
+                force = force,
+                biter_raffle = table.deep_copy(biter_raffle),
+                spitter_raffle = table.deep_copy(spitter_raffle)
+            }
+            local unit_settings = table.deep_copy(event_data.unit_settings)
+            local count = Math.min(batch_size, group_size)
+            event_data.incremental = true
+            local _, stopped = spawn_group_members(unit_group, surface, spawn_position, count, nil, false, unit_settings, nil, context)
+            if not stopped and count < group_size then
+                stream =
+                {
+                    unit_group = unit_group,
+                    surface = surface,
+                    position = { x = spawn_position.x, y = spawn_position.y },
+                    context = context,
+                    unit_settings = unit_settings,
+                    event_data = event_data,
+                    batch_size = batch_size,
+                    remaining = group_size - count,
+                    next_spawn_tick = game.tick + Math.random(60, 120)
+                }
+            end
         end
     else
         es_settings.generated_units = (es_settings.generated_units or 0)
@@ -1550,8 +1619,11 @@ local function spawn_unit_group(fs, only_bosses)
     if stream then
         generated_units.pending_spawns = generated_units.pending_spawns or {}
         generated_units.pending_spawns[unit_group.unique_id] = stream
-        command_to_main_target(unit_group)
+        command_to_main_target(unit_group, true)
     else
+        if not fs then
+            command_to_main_target(unit_group, true)
+        end
         raise(ServerCommands.events.on_unit_group_created, event_data)
     end
 
@@ -1804,6 +1876,17 @@ Event.on_nth_tick(30,
         end
 
         process_pending_spawns()
+
+        local wave_pulse_groups = Public.get('wave_pulse_groups')
+        if wave_pulse_groups and wave_pulse_groups > 0 then
+            if Public.is_wave_resting() then
+                Public.set('wave_pulse_groups', 0)
+            else
+                Public.set('wave_pulse_groups', wave_pulse_groups - 1)
+                spawn_unit_group()
+            end
+        end
+
         process_group_tactics()
 
         local players = game.connected_players
@@ -1859,7 +1942,11 @@ Event.on_nth_tick(
             return
         end
 
-        spawn_unit_group()
+        if Public.is_wave_resting() then
+            return
+        end
+
+        Public.spawn_wave_groups(spawn_unit_group)
     end
 )
 

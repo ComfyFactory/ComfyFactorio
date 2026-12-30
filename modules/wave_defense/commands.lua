@@ -14,6 +14,26 @@ Commands.new('wd_skip_grace', 'Usable only for admins - skips wave defense grace
         end
     )
 
+Commands.new('wd_mode', 'Usable only for admins - shows or sets the wave mode!')
+    :require_admin()
+    :require_validation()
+    :add_parameter('mode', true, 'string')
+    :callback(
+        function (player, name)
+            local names = table.concat(Public.get_wave_mode_names(), ', ')
+            if not name then
+                player.print(module_name .. ' wave mode: ' .. Public.get_wave_mode() .. '. Modes: ' .. names)
+                return true
+            end
+            if not Public.set_wave_mode(name) then
+                player.print(module_name .. ' unknown wave mode. Modes: ' .. names)
+                return false
+            end
+            player.print(module_name .. ' wave mode set to: ' .. name)
+            return true
+        end
+    )
+
 -- Toggle ES (Evolution System)
 Commands.new('wd_toggle_es', 'Usable only for admins - toggles wave defense ES!')
     :require_admin()
