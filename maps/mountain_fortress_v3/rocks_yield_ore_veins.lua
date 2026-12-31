@@ -130,8 +130,9 @@ local function get_chances()
     return chances
 end
 
-local function set_raffle()
+function Public.set_ore_raffle()
     this.raffle = {}
+    this.mixed_ores = { 'iron-ore', 'copper-ore', 'stone', 'coal' }
     for _, t in pairs(get_chances()) do
         for _ = 1, t[2], 1 do
             table.insert(this.raffle, t[1])
@@ -419,11 +420,7 @@ local function on_player_mined_entity(event)
     ore_vein(player, entity)
 end
 
-local function on_init()
-    set_raffle()
-end
-
-Event.on_init(on_init)
+Event.on_init(Public.set_ore_raffle)
 Event.add(defines.events.on_player_mined_entity, on_player_mined_entity)
 
 return Public

@@ -32,6 +32,7 @@ function Public.reset()
     this.wagons = {}
     this.speed = 0.1
     this.offsets = 560
+    this.room_clearings = {}
     this.offset_increment = 560
     this.default_surface = false
     this.final_battle = false
@@ -53,10 +54,10 @@ function Public.reset()
 
     this.wagon_areas =
     {
-        ['cargo-wagon'] = { left_top = { x = -40, y = 0 }, right_bottom = { x = 40, y = 100 } },
-        ['artillery-wagon'] = { left_top = { x = -40, y = 0 }, right_bottom = { x = 40, y = 100 } },
-        ['fluid-wagon'] = { left_top = { x = -40, y = 0 }, right_bottom = { x = 40, y = 100 } },
-        ['locomotive'] = { left_top = { x = -40, y = 0 }, right_bottom = { x = 40, y = 100 } }
+        ['cargo-wagon'] = { left_top = { x = -60, y = 0 }, right_bottom = { x = 60, y = 100 } },
+        ['artillery-wagon'] = { left_top = { x = -60, y = 0 }, right_bottom = { x = 60, y = 100 } },
+        ['fluid-wagon'] = { left_top = { x = -60, y = 0 }, right_bottom = { x = 60, y = 100 } },
+        ['locomotive'] = { left_top = { x = -60, y = 0 }, right_bottom = { x = 60, y = 100 } }
     }
 
     this.move_robots_with_player_enabled = false

@@ -489,7 +489,7 @@ local function randomness(data)
             player.insert({ name = harvest, count = max_spill, quality = data.quality })
         end
         harvest_amount = harvest_amount - max_spill
-        local inserted_count = player.insert({ name = harvest, count = harvest_amount })
+        local inserted_count = player.insert({ name = harvest, count = harvest_amount, quality = data.quality })
         harvest_amount = harvest_amount - inserted_count
         if harvest_amount > 0 then
             if spill_items_to_surface then
@@ -550,7 +550,7 @@ local function randomness_scrap(data)
             player.insert({ name = harvest, count = max_spill, quality = data.quality })
         end
         harvest_amount = harvest_amount - max_spill
-        local inserted_count = player.insert({ name = harvest, count = harvest_amount })
+        local inserted_count = player.insert({ name = harvest, count = harvest_amount, quality = data.quality })
         harvest_amount = harvest_amount - inserted_count
         if harvest_amount > 0 then
             if spill_items_to_surface then
@@ -610,7 +610,7 @@ local function randomness_fulgora_ruin(data)
             player.insert({ name = harvest, count = max_spill, quality = data.quality })
         end
         harvest_amount = harvest_amount - max_spill
-        local inserted_count = player.insert({ name = harvest, count = harvest_amount })
+        local inserted_count = player.insert({ name = harvest, count = harvest_amount, quality = data.quality })
         harvest_amount = harvest_amount - inserted_count
         if harvest_amount > 0 then
             if spill_items_to_surface then

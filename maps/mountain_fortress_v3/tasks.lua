@@ -37,6 +37,7 @@ local Math = require 'utils.math.math'
 
 local send_ping_to_channel = Discord.channel_names.mtn_channel
 local role_to_mention = Discord.role_mentions.mtn_fortress
+local reset_ping_cooldown = 12 * 60 * 60
 
 local reset_messages =
 {
@@ -86,6 +87,7 @@ local init_bonus_drill_force = function ()
 end
 
 function Public.clear_old_surface(current_task)
+    Public.stop_all_cutscenes()
     if not Public.stateful.season_settings_ready() then
         return
     end
@@ -201,6 +203,14 @@ function Public.pre_init_task(current_task)
     if this.health_text and this.health_text.valid then this.health_text.destroy() end
     if this.caption and this.caption.valid then this.caption.destroy() end
     if this.circle and this.circle.valid then this.circle.destroy() end
+    if this.aura_render then
+        for _, group in pairs({ this.aura_render.layers, this.aura_render.animated }) do
+            for _, object in pairs(group) do
+                if object.valid then object.destroy() end
+            end
+        end
+        this.aura_render = nil
+    end
     if this.current_season and this.current_season.valid then this.current_season.destroy() end
     if this.counter and this.counter.valid then this.counter.destroy() end
     if this.direction_attack and this.direction_attack.valid then this.direction_attack.destroy() end
@@ -220,14 +230,13 @@ function Public.pre_init_task(current_task)
     force.manual_crafting_speed_modifier = 0
     force.friendly_fire = true
 
-    RocksYieldOreVeins.remove_from_raffle({ 'calcite', 'tungsten-ore' })
-    RocksYieldOreVeins.remove_from_mixed_ores({ 'calcite', 'tungsten-ore' })
-
     local next_planet = Public.get_stateful_settings('next_planet')
     if next_planet then
         Public.set_stateful_settings('current_planet', next_planet)
         Server.output_script_data('Setting current planet to next planet: ' .. next_planet)
     end
+
+    RocksYieldOreVeins.set_ore_raffle()
 
     for _, s in pairs(game.surfaces) do
         if s and s.valid then
@@ -248,12 +257,14 @@ function Public.pre_init_task(current_task)
     WD.increase_average_unit_group_size(true)
     WD.increase_max_active_unit_groups(true)
     WD.enable_random_spawn_positions(true)
+    WD.enable_wave_pulse(true)
     WD.set_track_bosses_only(true)
     WD.set_pause_waves_custom_callback(Public.pause_waves_custom_callback_token)
     WD.set_threat_event_custom_callback(Public.check_if_spawning_near_train_custom_callback)
     WD.set_es_enabled(true)
     WD.set_es('force_name', 'aggressors')
     BiterHealthBooster.set_module_state(true)
+    BiterHealthBooster.enable_damage_tracking(true)
 
     RPG.set_x_marks_the_spot_custom_callback(Public.x_marks_the_spot_custom_callback_token)
     RPG.set_magicka_custom_callback(Public.magicka_custom_callback_token)
@@ -353,9 +364,6 @@ function Public.reset_map(current_task)
     end
 
     local current_planet = Public.get_planet()
-    if current_planet == 'nauvis' then
-        game.surfaces['nauvis'].clear()
-    end
 
     RelayStation.begin_round_surface(surface)
 
@@ -395,8 +403,8 @@ function Public.reset_map(current_task)
     Public.init_enemy_weapon_damage()
 
     force.set_ammo_damage_modifier('artillery-shell', -0.95)
-    force.worker_robots_battery_modifier = 4
-    force.worker_robots_storage_bonus = 15
+    force.worker_robots_battery_modifier = force.worker_robots_battery_modifier + 4
+    force.worker_robots_storage_bonus = force.worker_robots_storage_bonus + 15
 
     -- WD.set_es_unit_limit(400) -- moved to stateful
     Event.raise(ServerCommands.events.on_game_reset, {})
@@ -421,6 +429,7 @@ function Public.reset_map(current_task)
     end
 
     WD.set_spawn_along_x(Orient.is_horizontal())
+    WD.set('wave_lane_width', Orient.zone_width())
     Explosives.set_growth_axis(Orient.is_horizontal() and 'x' or 'y')
     Explosives.set_sideways_limit(Orient.zone_width() / 2)
 
@@ -429,7 +438,7 @@ function Public.reset_map(current_task)
         surface.destroy_decoratives({ name = "small-sand-rock", invert = true })
     end
 
-    Task.set_queue_speed(8)
+    Task.set_queue_speed(4)
 
     Public.get_scores()
 
@@ -472,13 +481,13 @@ function Public.reset_map(current_task)
 end
 
 function Public.post_init_task(current_task)
+    Public.stateful.increase_enemy_damage_and_health()
+
     if not Public.advance_starting_chunks(current_task.starting_chunks) then
         current_task.state = 'post_init_task'
         return
     end
     current_task.starting_chunks = nil
-
-    Public.stateful.increase_enemy_damage_and_health()
 
     current_task.message = { 'mtn_v3_reset.post_init_done' }
     current_task.state = 'create_locomotive'
@@ -533,7 +542,19 @@ function Public.announce_new_map(current_task)
     if not Public.get('disable_startup_notification') then
         local server_name = Server.check_server_name(Public.discord_name)
         if server_name then
-            Server.to_discord_named_raw(send_ping_to_channel, role_to_mention .. ' ' .. reset_messages[Math.random(1, #reset_messages)])
+            local now = Server.get_current_time()
+            local start_data = Server.get_start_data()
+            if not now or not start_data.stateful_settings_loaded then
+                Server.output_script_data('Reset ping skipped, the saved settings are not loaded yet.')
+            else
+                local last_ping = Public.get_stateful_settings('last_reset_ping')
+                if last_ping and now - last_ping < reset_ping_cooldown then
+                    Server.output_script_data('Reset ping skipped, next one is allowed in ' .. Math.ceil((reset_ping_cooldown - (now - last_ping)) / 60) .. ' minutes.')
+                else
+                    Public.set_stateful_settings('last_reset_ping', now)
+                    Server.to_discord_named_raw(send_ping_to_channel, role_to_mention .. ' ' .. reset_messages[Math.random(1, #reset_messages)])
+                end
+            end
         end
     end
     local starting_planet = Public.get_planet()

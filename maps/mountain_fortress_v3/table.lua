@@ -202,7 +202,7 @@ Config.register_scenario_module(
                 Config.add_switch(frame, switch_state, 'allow_decon_main_surface', { 'mtn_v3_gui.allow_decon_main_surface' }, { 'mtn_v3_gui.allow_decon_main_surface_tooltip' })
 
                 switch_state = 'right'
-                if this.christmas_mode then
+                if this.winter_mode then
                     switch_state = 'left'
                 end
                 Config.add_switch(frame, switch_state, 'christmas_mode', { 'mtn_v3_gui.christmas_mode' }, { 'mtn_v3_gui.christmas_mode_tooltip' })
@@ -498,6 +498,7 @@ function Public.reset_main_table()
     this.breach_wall_warning = false
     this.icw_locomotive = nil
     this.game_lost = false
+    this.loss_reason = nil
     this.charts =
     {
         tags = {}
@@ -595,6 +596,16 @@ function Public.reset_main_table()
         train_upgrade_contribution = 0,
         xp_points = 0,
         health_upgrades = 0,
+        aura_regeneration = 0,
+        aura_speed = 0,
+        train_shield =
+        {
+            charged = false,
+            bought = 0,
+            remaining = 0,
+            expires = 0,
+            ready_tick = 0
+        },
         pickaxe_tier = 1,
         rpg_reset_skills_purchased = 0
     }
@@ -651,6 +662,9 @@ function Public.reset_main_table()
         pickaxe_tier_limit = 59,
         health_upgrades_limit = 100,
         xp_points_limit = 40,
+        aura_regeneration_limit = 5,
+        aura_speed_limit = 5,
+        train_shield_limit = 3,
         rpg_reset_skills_limit = 3
     }
     this.marked_fixed_prices =
@@ -660,6 +674,9 @@ function Public.reset_main_table()
         pickaxe_cost = 3000,
         aura_cost = 4000,
         xp_point_boost_cost = 2500,
+        aura_regeneration_cost = 6000,
+        aura_speed_cost = 6000,
+        train_shield_cost = 25000,
         explosive_bullets_cost = 10000,
         flamethrower_turrets_cost = 3000,
         land_mine_cost = 2,
@@ -713,6 +730,7 @@ function Public.reset_main_table()
     }
     this.mining_bonus_till_wave = 225 -- changed from 100 to 225
     this.mining_bonus = 0
+    this.previous_mining_bonus = 0
     this.disable_mining_boost = false
     this.market_announce = game.tick + 1200
     this.check_heavy_damage = true
@@ -726,7 +744,8 @@ function Public.reset_main_table()
     {
         current = {},
         temp_boosts = {},
-        active_boosts = {}
+        active_boosts = {},
+        started = game.tick
     }
 
     this.fishy_baits = {}
@@ -790,8 +809,6 @@ function Public.reset_main_table()
     }
 
     this.is_coin_quality_enabled = false
-
-    this.forced_locomotive_size = true
 
     this.game_won = false
 
@@ -898,6 +915,13 @@ function Public.is_task_done()
     return this.current_task and this.current_task.done or false
 end
 
+function Public.set_loss_reason(reason)
+    if this.loss_reason or this.game_won or not Public.is_task_done() then
+        return
+    end
+    this.loss_reason = reason
+end
+
 function Public.teleport_player(player, position, surface)
     if not player or not player.valid or not position then
         return false
@@ -974,6 +998,7 @@ local apply_settings_token =
                 end
                 sync_direction_settings()
             end
+            Server.get_start_data().stateful_settings_loaded = true
 
             Server.output_script_data('Mtn Modded Part 2: ' .. tostring(Public.is_modded_pt2))
             Server.output_script_data('Random planet enabled: ' .. tostring(this.random_planet_enabled))

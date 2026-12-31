@@ -352,6 +352,14 @@ local function surface_removed(e)
     end
 end
 
+function Public.is_available()
+    return available()
+end
+
+function Public.get_sites()
+    return this.sites
+end
+
 Event.on_nth_tick(settings.interval, tick)
 Event.add(defines.events.on_pre_surface_deleted, surface_removed)
 Event.add(defines.events.on_pre_surface_cleared, surface_removed)

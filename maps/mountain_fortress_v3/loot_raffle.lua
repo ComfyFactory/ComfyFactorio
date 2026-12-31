@@ -8,22 +8,10 @@ quality        - optional item quality
 zone           - optional zone index (int)
 ]]
 
-local Global = require 'utils.global'
 local Math = require 'utils.math.math'
 local Public = {}
 
-local this =
-{
-    zone_loot_bias = {},
-    zone_item_names = {}
-}
-
-Global.register(
-    this,
-    function (tbl)
-        this = tbl
-    end
-)
+local zone_item_names = {}
 
 local table_insert = table.insert
 
@@ -383,51 +371,22 @@ local quality_blacklist =
     ['wooden-chest'] = 2,
 }
 
-local function get_zone_loot_bias(budget, zone)
-    zone = zone and (type(zone) == 'number' and zone) or 1
-    if this.zone_loot_bias[zone] then
-        return this.zone_loot_bias[zone]
-    end
-
-    local zone_factor = Math.max(1, zone)
-    local min_value = 1 * zone_factor ^ 1.2
-    local max_value = budget * zone_factor ^ 1.2
-
-    local data =
-    {
-        whitelist = {},
-        blacklist = {},
-        value_multiplier = 1 + (zone_factor * 0.05),
-    }
-
-    for name, worth in pairs(item_worths) do
-        if prototypes.item[name] then
-            if worth >= min_value and worth <= max_value then
-                data.whitelist[name] = true
-            else
-                data.blacklist[name] = true
-            end
-        end
-    end
-
-    this.zone_loot_bias[zone] = data
-    return data
-end
-
-local function get_zone_items(budget, zone)
-    local cached = this.zone_item_names[zone]
-    if cached and #cached > 0 then
+local function get_zone_items(zone)
+    local cached = zone_item_names[zone]
+    if cached then
         return cached
     end
 
-    local bias = get_zone_loot_bias(budget, zone)
+    local min_value = Math.max(1, zone) ^ 1.2
     local names = {}
-    for name in pairs(bias.whitelist) do
-        table_insert(names, name)
+    for name, worth in pairs(item_worths) do
+        if prototypes.item[name] and worth >= min_value then
+            table_insert(names, name)
+        end
     end
     table.sort(names)
 
-    this.zone_item_names[zone] = names
+    zone_item_names[zone] = names
     return names
 end
 
@@ -444,7 +403,7 @@ function Public.roll_item_stack(remaining_budget, blacklist, quality, zone)
     if remaining_budget <= 0 then return end
     blacklist = blacklist or {}
 
-    local base = get_zone_items(remaining_budget, zone)
+    local base = get_zone_items(zone)
     if not base or #base == 0 then return end
 
     local items_for_zone = {}
@@ -452,7 +411,7 @@ function Public.roll_item_stack(remaining_budget, blacklist, quality, zone)
     shuffle(items_for_zone)
 
     local item_name
-    local zone_mult = (this.zone_loot_bias[zone] and this.zone_loot_bias[zone].value_multiplier or 1)
+    local zone_mult = 1 + (Math.max(1, zone) * 0.05)
 
     for _, name in ipairs(items_for_zone) do
         local worth = item_worths[name]
@@ -487,7 +446,7 @@ end
 function Public.roll(remaining_budget, max_slots, blacklist, quality, zone)
     zone = zone and (type(zone) == 'number' and zone) or 1
     local item_stack_set, item_stack_set_worth = {}, 0
-    local zone_mult = (this.zone_loot_bias[zone] and this.zone_loot_bias[zone].value_multiplier or 1)
+    local zone_mult = 1 + (Math.max(1, zone) * 0.05)
 
     for i = 1, max_slots do
         if remaining_budget <= 0 then break end

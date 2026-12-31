@@ -7,8 +7,11 @@ local Math = require 'utils.math.math'
 local this =
 {
     active_surface_index = nil,
+    clear_nauvis = false,
+    clear_nauvis_tick = nil,
 }
 
+local clear_nauvis_delay = 300
 local insert = table.insert
 local has_space_age = ServerCommands.has_space_age()
 
@@ -32,6 +35,39 @@ local function exclude_surface(surface, state)
     end
 end
 
+
+local function clear_nauvis_empty()
+    if not this.clear_nauvis then
+        return
+    end
+
+    local nauvis = game.surfaces.nauvis
+    local task_done = Public.is_task_done()
+    if not task_done then
+        this.clear_nauvis_tick = nil
+        return
+    end
+
+    for _, player in pairs(game.connected_players) do
+        if player.surface.index == nauvis.index or player.physical_surface.index == nauvis.index then
+            this.clear_nauvis_tick = nil
+            return
+        end
+    end
+
+    if not this.clear_nauvis_tick then
+        this.clear_nauvis_tick = game.tick + clear_nauvis_delay
+        return
+    end
+
+    if game.tick < this.clear_nauvis_tick then
+        return
+    end
+
+    this.clear_nauvis = false
+    this.clear_nauvis_tick = nil
+    nauvis.clear()
+end
 
 function Public.create_surface(recreate)
     -- exclude_surface(game.surfaces.nauvis)
@@ -75,6 +111,10 @@ function Public.create_surface(recreate)
 
     local starting_planet = Public.get_planet()
     local planets = Public.get_planets()
+    local previous_surface_index = this.active_surface_index
+
+    this.clear_nauvis = false
+    this.clear_nauvis_tick = nil
 
     if Public.is_modded then
         if not this.active_surface_index or recreate then
@@ -97,7 +137,11 @@ function Public.create_surface(recreate)
         nauvis_map_gen_settings.width = 64
         nauvis_map_gen_settings.height = 64
         game.surfaces.nauvis.map_gen_settings = nauvis_map_gen_settings
-        game.surfaces.nauvis.clear()
+        if previous_surface_index == game.surfaces.nauvis.index then
+            game.surfaces.nauvis.clear()
+        else
+            this.clear_nauvis = true
+        end
     end
 
     if has_space_age then
@@ -247,5 +291,7 @@ Event.add(defines.events.on_chunk_generated, function (event)
     end
     surface.set_tiles(tiles, true)
 end)
+
+Event.on_nth_tick(60, clear_nauvis_empty)
 
 return Public

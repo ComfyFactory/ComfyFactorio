@@ -5,9 +5,11 @@ local SpamProtection = require 'utils.spam_protection'
 local Stateful = require 'maps.mountain_fortress_v3.stateful.table'
 local Server = require 'utils.server'
 local Event = require 'utils.event'
+local Global = require 'utils.global'
 local Core = require 'utils.core'
 local StatData = require 'utils.datastore.statistics'
 local RPG = require 'modules.rpg.main'
+local WD = require 'modules.wave_defense.table'
 local Math = require 'utils.math.math'
 
 local ipairs = ipairs
@@ -15,6 +17,16 @@ local table = table
 
 local main_frame_name = Gui.uid_name()
 local selection_button_name = Gui.uid_name()
+local status_ticks = 5 * 3600
+
+local round_log = {}
+
+Global.register(
+    round_log,
+    function (tbl)
+        round_log = tbl
+    end
+)
 
 local buff_option_colors =
 {
@@ -349,34 +361,6 @@ function Public.reward_goal_completion()
     end
 end
 
-function Public.set_multi_command_final_battle()
-    local active_surface_index = Public.get('active_surface_index')
-    if not active_surface_index then return end
-    local surface = game.get_surface(active_surface_index)
-    if not surface or not surface.valid then
-        return
-    end
-
-    local locomotive = Public.get('locomotive')
-    if not locomotive or not locomotive.valid then
-        return
-    end
-
-    surface.set_multi_command(
-        {
-            command =
-            {
-                type = defines.command.attack,
-                target = locomotive,
-                distraction = defines.distraction.by_anything
-            },
-            unit_count = 60,
-            force = 'aggressors',
-            unit_search_distance = 256
-        }
-    )
-end
-
 Event.on_nth_tick(60, function ()
     local buff_selection = Public.get('buff_selection')
     if not buff_selection or not next(buff_selection) then
@@ -423,28 +407,28 @@ Event.on_nth_tick(60, function ()
             Server.output_script_data('buff not found while voting closed')
 
             local buff_fallback = Stateful.save_settings()
+            Public.set('game_reset_tick', 5400)
             Public.notify_won_to_discord(buff_fallback)
             local locomotive = Public.get('locomotive')
             if locomotive and locomotive.valid then
                 locomotive.surface.spill_item_stack({ position = locomotive.position, stack = { name = 'coin', count = 512, quality = 'normal' } })
             end
-            Public.set('game_reset_tick', 5400)
 
             Server.output_script_data('fallback buff granted')
             return
         end
 
+        Stateful.save_settings(buff.raw)
+        Public.set('game_reset_tick', 5400)
+
         local str = { 'mtn_v3_round.buff_voting_closed', Stateful.localised_buff_name(buff.raw, buff.name) }
         game.print(str)
         Server.to_discord_embed(str, true)
-        Public.set('game_reset_tick', 5400)
         Public.notify_won_to_discord(buff.raw)
         local locomotive = Public.get('locomotive')
         if locomotive and locomotive.valid then
             locomotive.surface.spill_item_stack({ position = locomotive.position, stack = { name = 'coin', count = 512, quality = 'normal' } })
         end
-
-        Stateful.save_settings(buff.raw)
 
         return
     end
@@ -460,6 +444,145 @@ function Public.clear_platforms()
         end
     end
 end
+
+local function check_round()
+    local task_done = Public.is_task_done()
+    if not task_done then
+        return
+    end
+
+    local stateful = Public.get_stateful()
+    if not stateful then
+        return
+    end
+
+    local breached_wall = Public.get('breached_wall')
+    local zone = breached_wall or 1
+    local new_round = false
+    if not round_log.round then
+        new_round = true
+        round_log.round =
+        {
+            start_tick = game.tick,
+            next_status = game.tick + status_ticks,
+            zone = zone,
+            vote = stateful.objective_vote ~= nil,
+            completed = {}
+        }
+        for name, completed in pairs(stateful.objectives_completed or {}) do
+            round_log.round.completed[name] = completed
+        end
+    end
+
+    local round = round_log.round
+    if round.ended then
+        return
+    end
+
+    local locomotive_health = Public.get('locomotive_health')
+    local locomotive_max_health = Public.get('locomotive_max_health')
+    local biters = Public.get('biters')
+    local wave_number = WD.get('wave_number')
+    local threat = WD.get('threat')
+    local health = locomotive_health or 0
+    local max_health = locomotive_max_health or 0
+    local percent = 0
+    if max_health > 0 then
+        percent = Math.floor(health / max_health * 100)
+    end
+    local status =
+        table.concat(
+            {
+                ' | time=' .. Math.floor((game.tick - round.start_tick) / 3600) .. 'm',
+                'wave=' .. (wave_number or 0),
+                'zone=' .. zone,
+                'players=' .. #game.connected_players,
+                'train=' .. Math.floor(health) .. '/' .. Math.floor(max_health) .. ' (' .. percent .. '%)',
+                'threat=' .. Math.floor(threat or 0),
+                'biters=' .. (biters and biters.amount or 0)
+            },
+            ', '
+        )
+
+    local objectives = {}
+    for _, objective in pairs(stateful.selected_objectives or {}) do
+        objectives[#objectives + 1] = objective.name
+    end
+    if #objectives == 0 then
+        objectives[1] = 'none'
+    end
+
+    if new_round then
+        Server.output_script_data('Round started: season=' .. tostring(stateful.season) .. ', rounds_survived=' .. tostring(stateful.rounds_survived) .. ', streak=' .. tostring(stateful.current_streak) .. status)
+        Server.output_script_data('Objectives: ' .. table.concat(objectives, ', '))
+        if stateful.objective_vote then
+            local options = {}
+            for _, option in pairs(stateful.objective_vote.options or {}) do
+                options[#options + 1] = option.name
+            end
+            if #options == 0 then
+                options[1] = 'none'
+            end
+            Server.output_script_data('Objective vote options: ' .. table.concat(options, ', '))
+        end
+    end
+
+    local game_won = Public.get('game_won')
+    if game_won then
+        round.ended = true
+        Server.output_script_data('Round won' .. status)
+        return
+    end
+
+    local game_lost = Public.get('game_lost')
+    if game_lost then
+        local loss_reason = Public.get('loss_reason')
+        round.ended = true
+        Server.output_script_data('Round lost: reason=' .. tostring(loss_reason) .. status)
+        return
+    end
+
+    for name, completed in pairs(stateful.objectives_completed or {}) do
+        if completed and not round.completed[name] then
+            round.completed[name] = true
+            if name == 'boss_time' then
+                Server.output_script_data('All objectives completed' .. status)
+            else
+                Server.output_script_data('Objective completed: ' .. name .. status)
+            end
+        end
+    end
+
+    if round.vote and not stateful.objective_vote then
+        round.vote = false
+        Server.output_script_data('Objective vote closed, objectives: ' .. table.concat(objectives, ', ') .. status)
+    end
+
+    if zone > round.zone then
+        round.zone = zone
+        Server.output_script_data('Zone reached: ' .. zone .. status)
+    end
+
+    local final_battle = Public.get('final_battle')
+    if final_battle and not round.final_battle then
+        round.final_battle = true
+        Server.output_script_data('Final battle started' .. status)
+    end
+
+    if game.tick >= round.next_status then
+        round.next_status = game.tick + status_ticks
+        if #game.connected_players > 0 then
+            Server.output_script_data('Round status' .. status)
+        end
+    end
+end
+
+local function on_game_reset()
+    round_log.round = nil
+end
+
+Event.on_nth_tick(60, check_round)
+Event.add(ServerCommands.events.on_game_reset, on_game_reset)
 
 Public.buff_main_frame = buff_main_frame
 

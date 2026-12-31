@@ -142,6 +142,9 @@ function Public.add_player_to_permission_group(player, group, forced)
     not_trusted.set_allows_action(defines.input_action.cancel_new_blueprint, false)
     not_trusted.set_allows_action(defines.input_action.alt_select_blueprint_entities, false)
     not_trusted.set_allows_action(defines.input_action.adjust_blueprint_snapping, false)
+    not_trusted.set_allows_action(defines.input_action.flush_opened_entity_fluid, false)
+    not_trusted.set_allows_action(defines.input_action.flush_opened_entity_specific_fluid, false)
+    not_trusted.set_allows_action(defines.input_action.flush_opened_entity_fluid_system, false)
 
     if not AG.enabled then
         default_group.add_player(player)

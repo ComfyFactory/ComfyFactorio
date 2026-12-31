@@ -357,8 +357,12 @@ spawn_clock = Task.register(function ()
         if not this.next_tick then
             this.next_tick = game.tick + wait_ticks
         end
+        local pre_final_battle = WPT.get('pre_final_battle')
+        local final_battle = WPT.get('final_battle')
+        local game_won = WPT.get('game_won')
+        local final_battle_reached = pre_final_battle or final_battle or game_won
         local next_tick = _DEBUG and (this.debug_retry_tick or 0) or this.next_tick
-        if game.tick >= next_tick and game.tick >= (this.next_spawn_tick or 0) and mission_count() < max_flags_to_spawn then
+        if not final_battle_reached and game.tick >= next_tick and game.tick >= (this.next_spawn_tick or 0) and mission_count() < max_flags_to_spawn then
             spawn(loco)
         end
     end

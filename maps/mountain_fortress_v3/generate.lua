@@ -11,6 +11,9 @@ local Math = require 'utils.math.math'
 local queue_task = Task.queue_task
 local tiles_per_call = 12
 local total_calls = Math.ceil(1024 / tiles_per_call)
+local tiles_step_cost = 4
+local entities_step_cost = 8
+local starting_chunk_radius = 3
 local generate_map = Public.heavy_functions
 
 local winter_mode = false
@@ -26,19 +29,15 @@ local wintery_type =
 
 -- Simple "loop" that is UPS friendly.
 local function get_position(data)
-    data.yv = data.yv + 1
-
-    if data.yv == 32 then
-        if data.xv == 32 then
-            data.xv = 0
-        end
+    if data.position then
+        data.yv = data.yv + 1
         if data.yv == 32 then
             data.yv = 0
+            data.xv = data.xv + 1
         end
-        data.xv = data.xv + 1
     end
 
-    data.position = { x = (data.top_x + data.xv), y = (data.top_y + data.yv) }
+    data.position = { x = data.top_x + data.xv, y = data.top_y + data.yv }
 end
 
 local function execute_callback_data(data, entity)
@@ -181,6 +180,10 @@ local function do_row(row, data, shape)
 
         -- local coords need to be 'centered' to allow for correct rotation and scaling.
         local tile = shape(data)
+        if data.xv == 0 and data.yv == 0 and tile == nil and #data.tiles == 0 and #data.entities == 0 then
+            data.position = { x = data.top_x, y = data.top_y }
+            tile = shape(data)
+        end
 
         if type(tile) == 'table' then
             do_tile_inner(tiles, tile.tile, pos)
@@ -347,7 +350,7 @@ local function do_place_buildings(data)
     if not surface or not surface.valid then
         return
     end
-    local quality = Public.get_stateful_settings('quality_buildings') or 'normal'
+    local quality = Public.get_stateful('quality_buildings') or 'normal'
     if not Public.has_correct_quality_unlocked(quality) then
         quality = 'normal'
     end
@@ -367,8 +370,8 @@ local function do_place_buildings(data)
                 e.quality = quality
                 e.create_build_effect_smoke = false
                 entity = surface.create_entity(e)
-                entity.custom_status = { diode = defines.entity_status_diode.green, label = { 'mtn_v3_map.free_resource_building' } }
                 if entity and entity.valid then
+                    entity.custom_status = { diode = defines.entity_status_diode.green, label = { 'mtn_v3_map.free_resource_building' } }
                     -- force.add_chart_tag(
                     --     surface,
                     --     {
@@ -588,7 +591,11 @@ local function map_gen_action(data)
         repeat
             count = count - 1
             get_position(data)
-            shape(data)
+            local tile = shape(data)
+            if data.xv == 0 and data.yv == 0 and tile == nil and #data.tiles == 0 and #data.entities == 0 then
+                data.position = { x = data.top_x, y = data.top_y }
+                shape(data)
+            end
 
             x = x + 1
 
@@ -611,7 +618,7 @@ local function map_gen_action(data)
         convert_generation_positions(data)
         do_place_tiles(data)
         data.y = 33
-        return true
+        return true, tiles_step_cost
     elseif state == 33 then
         data.y = 34
         return true
@@ -626,7 +633,7 @@ local function map_gen_action(data)
     elseif state == 36 then
         do_place_entities(data)
         data.y = 37
-        return true
+        return true, entities_step_cost
     elseif state == 37 then
         do_place_buildings(data)
         data.y = 38
@@ -657,7 +664,7 @@ local map_gen_action_token = Task.register(function (data)
 end)
 
 function Public.prepare_starting_chunks(surface, position)
-    local radius = 1
+    local radius = starting_chunk_radius
     surface.request_to_generate_chunks(position, radius)
     surface.force_generate_chunk_requests()
 
@@ -866,6 +873,12 @@ local function on_chunk(event)
         return
     end
 
+    local surface = event.surface
+    local active_surface_index = Public.get('active_surface_index')
+    if surface.planet and surface.index ~= active_surface_index then
+        return
+    end
+
     local left = event.area.left_top
     local right = event.area.right_bottom
     if not Orient.in_map_width(left)
@@ -881,6 +894,40 @@ local function on_chunk(event)
     else
         schedule_chunk(event)
     end
+end
+
+function Public.get_pending_chunks(surface)
+    local pending = {}
+    for _, data in pairs(Task.get_queue_tasks(map_gen_action_token)) do
+        if data.surface == surface then
+            pending[data.top_x / 32 .. ':' .. data.top_y / 32] = true
+        end
+    end
+    return pending
+end
+
+function Public.prepare_view(surface, area, pending)
+    local force = game.forces.player
+    local stop_chunk = Public.get('stop_chunk')
+    local final_battle = Public.get('final_battle')
+    local can_request = not stop_chunk and not final_battle
+    local ready = true
+    for x = Math.floor(area.left_top.x / 32), Math.floor(area.right_bottom.x / 32) do
+        for y = Math.floor(area.left_top.y / 32), Math.floor(area.right_bottom.y / 32) do
+            if not surface.is_chunk_generated({ x, y }) then
+                ready = false
+                if can_request then
+                    surface.request_to_generate_chunks({ x = x * 32 + 16, y = y * 32 + 16 }, 0)
+                end
+            elseif pending[x .. ':' .. y] then
+                ready = false
+            elseif not force.is_chunk_charted(surface, { x, y }) then
+                ready = false
+                force.chart(surface, { { x * 32, y * 32 }, { x * 32 + 31, y * 32 + 31 } })
+            end
+        end
+    end
+    return ready
 end
 
 Event.add(defines.events.on_chunk_generated, on_chunk)

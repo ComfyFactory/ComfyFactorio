@@ -17,6 +17,8 @@ local advance_train_reconstruction
 
 local out_of_map_tile = 'out-of-map'
 
+local room_columns_per_step = 10
+local room_generation_timeout = 600
 local fallout_width = 64
 local fallout_debris = {}
 local chunk_reveal_token
@@ -206,6 +208,9 @@ local function get_tile_name()
     return 'refined-concrete'
 end
 
+local path_tile_name = 'black-refined-concrete'
+local pond_edge_tile_name = 'stone-path'
+
 local function has_wagon_id(carriages, id)
     for _, wagon in pairs(carriages) do
         if wagon.unit_number == id then
@@ -256,16 +261,17 @@ local function kick_players_from_surface(wagon)
     if not wagon.entity or not wagon.entity.valid then
         local main_surface = wagon.surface
         if validate_entity(main_surface) then
-            for _, e in pairs(wagon.surface.find_entities_filtered({ area = wagon.area })) do
+            for _, e in pairs(wagon.surface.find_entities_filtered({ area = wagon.area, name = 'character' })) do
                 if validate_entity(e) and e.name == 'character' and e.player then
-                    WPT.teleport_player(e.player, main_surface.find_non_colliding_position('character', game.forces.player.get_spawn_position(main_surface), 3, 0, 5), main_surface)
+                    local spawn = game.forces.player.get_spawn_position(main_surface)
+                    WPT.teleport_player(e.player, main_surface.find_non_colliding_position('character', spawn, 32, 0.5) or spawn, main_surface)
                 end
             end
         end
         return print('Wagon entity was not valid.')
     end
 
-    for _, e in pairs(wagon.surface.find_entities_filtered({ area = wagon.area })) do
+    for _, e in pairs(wagon.surface.find_entities_filtered({ area = wagon.area, name = 'character' })) do
         if validate_entity(e) and e.name == 'character' and e.player then
             local p = wagon.entity.surface.find_non_colliding_position('character', wagon.entity.position, 128, 0.5)
             if p then
@@ -588,32 +594,31 @@ end
 local function construct_wagon_doors(icw, wagon)
     local area = wagon.area
     local surface = wagon.surface
-    local main_tile_name = get_tile_name()
 
     for _, x in pairs({ area.left_top.x - 1.5, area.right_bottom.x + 1.5 }) do
         local p = { x = x, y = area.left_top.y + ((area.right_bottom.y - area.left_top.y) * 0.5) }
         if (p.x - area.left_top.x) < 0 then
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x + 1, y = p.y } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x + 1, y = p.y - 1 } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x, y = p.y - 1 } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x, y = p.y } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x + 1, y = p.y } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x + 1, y = p.y - 1 } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x, y = p.y - 1 } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x, y = p.y } } }, true)
 
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x - 1, y = p.y - 1 } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x - 1, y = p.y } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x - 1, y = p.y - 1 } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x - 1, y = p.y } } }, true)
 
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x - 2, y = p.y - 1 } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x - 2, y = p.y } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x - 2, y = p.y - 1 } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x - 2, y = p.y } } }, true)
         else
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x - 1, y = p.y - 1 } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x - 1, y = p.y } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x, y = p.y - 1 } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x, y = p.y } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x - 1, y = p.y - 1 } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x - 1, y = p.y } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x, y = p.y - 1 } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x, y = p.y } } }, true)
 
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x + 1, y = p.y - 1 } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x + 1, y = p.y } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x + 1, y = p.y - 1 } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x + 1, y = p.y } } }, true)
 
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x + 2, y = p.y - 1 } } }, true)
-            surface.set_tiles({ { name = main_tile_name, position = { x = p.x + 2, y = p.y } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x + 2, y = p.y - 1 } } }, true)
+            surface.set_tiles({ { name = path_tile_name, position = { x = p.x + 2, y = p.y } } }, true)
         end
         local e
         if (x - area.left_top.x) < 0 then
@@ -684,19 +689,68 @@ function Public.is_minimap_valid(player, surface)
     end
 end
 
-local function clear_room_area(surface, area)
+local room_side_margin = 10.5
+
+local clear_room_tiles_token
+clear_room_tiles_token =
+    Task.register(
+        function (data)
+            local surface = data.surface
+            local wagons = ICW.get('wagons')
+            if data.wagons ~= wagons then
+                return
+            end
+
+            local area = data.area
+            local surface_valid = validate_entity(surface)
+            if surface_valid then
+                local last_x = Math.min(data.next_x + room_columns_per_step, area.right_bottom.x)
+                local step_area = { left_top = { x = data.next_x, y = area.left_top.y }, right_bottom = { x = last_x, y = area.right_bottom.y } }
+                local tiles = {}
+                for _, tile in pairs(surface.find_tiles_filtered({ area = step_area, name = out_of_map_tile, invert = true })) do
+                    tiles[#tiles + 1] = { name = out_of_map_tile, position = tile.position }
+                end
+                surface.set_tiles(tiles, true)
+
+                if last_x < area.right_bottom.x then
+                    data.next_x = last_x
+                    Task.set_timeout_in_ticks(1, clear_room_tiles_token, data)
+                    return
+                end
+            end
+
+            local clearings = ICW.get('room_clearings')
+            if clearings and data.clearing then
+                clearings[data.clearing] = nil
+            end
+
+            if surface_valid then
+                game.forces.player.chart(surface, area)
+            end
+        end
+    )
+
+local function clear_room_area(icw, surface, area)
     if not validate_entity(surface) or not area then
         return
     end
 
     local clear_area = deep_copy(area)
-    clear_area.left_top.x = clear_area.left_top.x - 10.5
-    clear_area.right_bottom.x = clear_area.right_bottom.x + 10.5
+    clear_area.left_top.x = clear_area.left_top.x - room_side_margin
+    clear_area.right_bottom.x = clear_area.right_bottom.x + room_side_margin
 
     for _, entity in pairs(surface.find_entities_filtered({ area = clear_area })) do
         if entity.valid and entity.name ~= 'character' then
             entity.destroy()
         end
+    end
+
+    if icw.default_surface then
+        icw.room_clearings = icw.room_clearings or {}
+        local clearing = #icw.room_clearings + 1
+        icw.room_clearings[clearing] = { surface = surface, area = clear_area }
+        Task.set_timeout_in_ticks(1, clear_room_tiles_token, { wagons = icw.wagons, surface = surface, area = clear_area, next_x = clear_area.left_top.x, clearing = clearing })
+        return
     end
 
     local tiles = {}
@@ -731,7 +785,7 @@ function Public.kill_wagon(icw, entity)
     kick_players_from_surface(wagon)
     -- kick_players_out_of_vehicles(wagon)
     kill_wagon_doors(icw, wagon)
-    clear_room_area(wagon.surface, wagon.area)
+    clear_room_area(icw, wagon.surface, wagon.area)
     icw.wagons[entity.unit_number] = nil
     if icw.current_wagon_index == entity.unit_number then
         icw.current_wagon_index = nil
@@ -783,46 +837,67 @@ function Public.create_room_surface(icw, unit_number, position)
     return surface
 end
 
-local function generate_room_chunks(surface, area)
+local function get_missing_room_chunks(surface, area)
     local left = Math.floor((area.left_top.x - 6) / 32)
     local right = Math.floor((area.right_bottom.x + 5) / 32)
     local top = Math.floor(area.left_top.y / 32)
     local bottom = Math.floor((area.right_bottom.y - 1) / 32)
-    local pending = false
+    local missing = {}
     for x = left, right do
         for y = top, bottom do
             if not surface.is_chunk_generated({ x = x, y = y }) then
-                surface.request_to_generate_chunks({ x * 32 + 16, y * 32 + 16 }, 0)
-                pending = true
+                missing[#missing + 1] = { x * 32 + 16, y * 32 + 16 }
             end
         end
     end
-    if pending then
+    return missing
+end
+
+local function generate_room_chunks(surface, area)
+    local missing = get_missing_room_chunks(surface, area)
+    for _, position in ipairs(missing) do
+        surface.request_to_generate_chunks(position, 0)
+    end
+    if #missing > 0 then
         surface.force_generate_chunk_requests()
     end
 end
 
-local function set_wagon_tiles(wagon)
+local function set_wagon_tiles(wagon, first_x, last_x)
     local area = wagon.area
     local main_tile_name = get_tile_name()
+    local floor =
+    {
+        left = area.left_top.x,
+        right = area.right_bottom.x - 1,
+        top = area.left_top.y + 2,
+        bottom = area.right_bottom.y - 3
+    }
+    first_x = first_x or floor.left
+    last_x = Math.min(last_x or floor.right, floor.right)
 
     local center_x = (area.left_top.x + area.right_bottom.x) / 2
     local tiles = {}
     for x = center_x - 3, center_x + 2, 1 do
-        tiles[#tiles + 1] = { name = 'hazard-concrete-right', position = { x, area.left_top.y } }
-        tiles[#tiles + 1] = { name = 'hazard-concrete-right', position = { x, area.right_bottom.y - 1 } }
-    end
-    for x = area.left_top.x, area.right_bottom.x - 1, 1 do
-        for y = area.left_top.y + 2, area.right_bottom.y - 3, 1 do
-            tiles[#tiles + 1] = { name = main_tile_name, position = { x, y } }
+        if x >= first_x and x < last_x + 1 then
+            tiles[#tiles + 1] = { name = 'hazard-concrete-right', position = { x, area.left_top.y } }
+            tiles[#tiles + 1] = { name = 'hazard-concrete-right', position = { x, area.right_bottom.y - 1 } }
+            tiles[#tiles + 1] = { name = path_tile_name, position = { x, area.left_top.y + 1 } }
+            tiles[#tiles + 1] = { name = path_tile_name, position = { x, area.right_bottom.y - 2 } }
         end
     end
-    for x = center_x - 3, center_x + 2, 1 do
-        for y = area.left_top.y + 1, area.left_top.y + 3, 1 do
-            tiles[#tiles + 1] = { name = main_tile_name, position = { x, y } }
-        end
-        for y = area.right_bottom.y - 4, area.right_bottom.y - 2, 1 do
-            tiles[#tiles + 1] = { name = main_tile_name, position = { x, y } }
+
+    local last_dx = (floor.right - floor.left + 1) / 2 - 4
+    local last_dy = (floor.bottom - floor.top + 1) / 2 - 3
+    for x = first_x, last_x, 1 do
+        local dx = Math.min(x - floor.left, floor.right - x)
+        for y = floor.top, floor.bottom, 1 do
+            local dy = Math.min(y - floor.top, floor.bottom - y)
+            local tile_name = main_tile_name
+            if dx < 2 or dy < 2 or dx > last_dx or dy > last_dy then
+                tile_name = path_tile_name
+            end
+            tiles[#tiles + 1] = { name = tile_name, position = { x, y } }
         end
     end
 
@@ -831,10 +906,19 @@ local function set_wagon_tiles(wagon)
     local water_tile = 'water'
 
     if wagon.entity.type == 'locomotive' then
+        for x = center_x - 8, center_x + 7, 1 do
+            if x >= first_x and x < last_x + 1 then
+                for y = area.left_top.y + 8, area.left_top.y + 14, 1 do
+                    tiles[#tiles + 1] = { name = pond_edge_tile_name, position = { x, y } }
+                end
+            end
+        end
         for x = center_x - 6, center_x + 5, 1 do
-            for y = area.left_top.y + 10, area.left_top.y + 12, 1 do
-                tiles[#tiles + 1] = { name = water_tile, position = { x, y } }
-                fishes[#fishes + 1] = { name = 'fish', position = { x, y } }
+            if x >= first_x and x < last_x + 1 then
+                for y = area.left_top.y + 10, area.left_top.y + 12, 1 do
+                    tiles[#tiles + 1] = { name = water_tile, position = { x, y } }
+                    fishes[#fishes + 1] = { name = 'fish', position = { x, y } }
+                end
             end
         end
     end
@@ -845,14 +929,16 @@ end
 
 Public.set_wagon_tiles = set_wagon_tiles
 
-function Public.create_wagon_room(icw, wagon)
+function Public.create_wagon_room(icw, wagon, first_x)
     local surface = wagon.surface
     local area = wagon.area
+    wagon.room_build = nil
     generate_room_chunks(surface, area)
-    local fishes = set_wagon_tiles(wagon)
-
-    for _, fish in pairs(fishes) do
-        surface.create_entity(fish)
+    if not first_x or first_x < area.right_bottom.x then
+        local fishes = set_wagon_tiles(wagon, first_x)
+        for _, fish in pairs(fishes) do
+            surface.create_entity(fish)
+        end
     end
 
     construct_wagon_doors(icw, wagon)
@@ -889,33 +975,76 @@ function Public.create_wagon_room(icw, wagon)
         e.destructible = false
         e.minable_flag = false
         wagon.transfer_entities = { e }
-        return
+    else
+        local center_position =
+        {
+            x = wagon.area.left_top.x + (wagon.area.right_bottom.x - wagon.area.left_top.x) * 0.5,
+            y = wagon.area.left_top.y + (wagon.area.right_bottom.y - wagon.area.left_top.y) * 0.5
+        }
+
+        wagon.light =
+            rendering.draw_light(
+                {
+                    sprite = 'utility/light_medium',
+                    scale = 55.5,
+                    intensity = 1,
+                    minimum_darkness = 0,
+                    oriented = true,
+                    color = { 255, 255, 255 },
+                    target = center_position,
+                    surface = surface,
+                    visible = true,
+                    only_in_alt_mode = false
+                }
+            )
     end
 
-    local center_position =
-    {
-        x = wagon.area.left_top.x + (wagon.area.right_bottom.x - wagon.area.left_top.x) * 0.5,
-        y = wagon.area.left_top.y + (wagon.area.right_bottom.y - wagon.area.left_top.y) * 0.5
-    }
+    if first_x then
+        game.forces.player.chart(surface, area)
 
-    wagon.light =
-        rendering.draw_light(
-            {
-                sprite = 'utility/light_medium',
-                scale = 55.5,
-                intensity = 1,
-                minimum_darkness = 0,
-                oriented = true,
-                color = { 255, 255, 255 },
-                target = center_position,
-                surface = surface,
-                visible = true,
-                only_in_alt_mode = false
-            }
-        )
+        local train = wagon.entity.train
+        if train and #train.carriages > 1 then
+            Public.request_reconstruction()
+        end
+    end
 end
 
-function Public.create_wagon(icw, created_entity, quality_areas)
+local build_wagon_room_token
+build_wagon_room_token =
+    Task.register(
+        function (data)
+            local icw = ICW.get()
+            local wagon = icw.wagons[data.unit_number]
+            local build = wagon and wagon.room_build
+            if not build or not validate_entity(wagon.entity) or not validate_entity(wagon.surface) then
+                return
+            end
+
+            local area = wagon.area
+            if not build.generated then
+                if game.tick < build.deadline and #get_missing_room_chunks(wagon.surface, area) > 0 then
+                    Task.set_timeout_in_ticks(5, build_wagon_room_token, data)
+                    return
+                end
+                generate_room_chunks(wagon.surface, area)
+                build.generated = true
+            end
+
+            if build.next_x < area.right_bottom.x then
+                local fishes = set_wagon_tiles(wagon, build.next_x, build.next_x + room_columns_per_step - 1)
+                for _, fish in pairs(fishes) do
+                    wagon.surface.create_entity(fish)
+                end
+                build.next_x = build.next_x + room_columns_per_step
+                Task.set_timeout_in_ticks(1, build_wagon_room_token, data)
+                return
+            end
+
+            Public.create_wagon_room(icw, wagon, build.next_x)
+        end
+    )
+
+function Public.create_wagon(icw, created_entity, deferred)
     if not validate_entity(created_entity) then
         return
     end
@@ -928,6 +1057,10 @@ function Public.create_wagon(icw, created_entity, quality_areas)
 
     local existing = icw.wagons[unit_number]
     if existing then
+        local build = existing.room_build
+        if build and not deferred then
+            Public.create_wagon_room(icw, existing, build.next_x)
+        end
         return existing
     end
 
@@ -936,7 +1069,7 @@ function Public.create_wagon(icw, created_entity, quality_areas)
         return
     end
 
-    local wagon_area = quality_areas and quality_areas[wagon_type] or icw.wagon_areas[wagon_type]
+    local wagon_area = icw.wagon_areas[wagon_type]
     local position = get_offset(icw, created_entity.surface, icw.offsets)
 
     icw.wagons[created_entity.unit_number] =
@@ -957,7 +1090,15 @@ function Public.create_wagon(icw, created_entity, quality_areas)
     icw.offsets = icw.offsets + icw.offset_increment
 
     wagon.surface = Public.create_room_surface(icw, created_entity.unit_number, position)
-    Public.create_wagon_room(icw, icw.wagons[created_entity.unit_number])
+    if deferred and icw.default_surface then
+        wagon.room_build = { next_x = wagon.area.left_top.x, deadline = game.tick + room_generation_timeout }
+        for _, chunk_position in ipairs(get_missing_room_chunks(wagon.surface, wagon.area)) do
+            wagon.surface.request_to_generate_chunks(chunk_position, 0)
+        end
+        Task.set_timeout_in_ticks(5, build_wagon_room_token, { unit_number = wagon.unit_number })
+    else
+        Public.create_wagon_room(icw, wagon)
+    end
 
     Public.request_reconstruction()
     return wagon
@@ -972,6 +1113,14 @@ function Public.migrate_wagon(icw, source, target)
 
     local target_wagon = target.unit_number
     local source_wagon = source.unit_number
+
+    local wagon = icw.wagons[source_wagon]
+    if wagon then
+        local build = wagon.room_build
+        if build then
+            Public.create_wagon_room(icw, wagon, build.next_x)
+        end
+    end
 
     for door_id, entity_id in pairs(icw.doors) do
         if entity_id == source_wagon then
@@ -1056,6 +1205,11 @@ function Public.use_cargo_wagon_door_with_entity(icw, player, door)
 
     if player and player.valid and player.character == nil then
         return
+    end
+
+    local build = wagon.room_build
+    if build then
+        Public.create_wagon_room(icw, wagon, build.next_x)
     end
 
     player_data.fallback_surface = wagon.entity.surface.index
@@ -1280,7 +1434,7 @@ local function move_room_to_train(icw, wagon, destination_surface, destination_a
     wagon.chunk_position = { x = (destination_area.left_top.x + destination_area.right_bottom.x) / 2, y = destination_area.left_top.y }
     wagon.transfer_entities = {}
 
-    clear_room_area(old_surface, old_area)
+    clear_room_area(icw, old_surface, old_area)
     wagon.entity.force.chart(destination_surface, destination_area)
     construct_wagon_doors(icw, wagon)
 
@@ -1331,7 +1485,7 @@ end
 
 function Public.clear_old_area(wagon)
     if wagon.area then
-        clear_room_area(wagon.surface, wagon.area)
+        clear_room_area(ICW.get(), wagon.surface, wagon.area)
     end
 end
 
@@ -1357,6 +1511,9 @@ advance_train_reconstruction = function (icw, event)
     local rolling_stock_train = wagon and carriage.train
     if not rolling_stock_train or wagon.entity ~= carriage or rolling_stock_train.id ~= train.rolling_stock_train_id then
         icw.reconstruction_requested = true
+    elseif event.deadline and game.tick < event.deadline and #get_missing_room_chunks(train.surface, room.area) > 0 then
+        Task.set_timeout_in_ticks(5, construct_train_token, event)
+        return
     else
         local ok, moved = pcall(move_room_to_train, icw, wagon, train.surface, room.area)
         if ok and moved then
@@ -1479,33 +1636,92 @@ local function construct_train(icw, batch, carriages, rebuild)
         return
     end
 
-    local position = get_offset(icw, surface, icw.offsets)
-    if icw.default_surface then
-        icw.offsets = icw.offsets + icw.offset_increment
-    else
-        local exists = {}
+    local first_room
+    if not rebuild and icw.default_surface then
+        local occupied_areas = {}
         for _, existing in pairs(icw.wagons) do
             if existing.surface == surface then
-                exists[#exists + 1] = existing.area
+                occupied_areas[#occupied_areas + 1] = existing.area
             end
         end
-        table.sort(exists, function (a, b)
-            return a.left_top.y < b.left_top.y
-        end)
-        local height = layout.top_y - layout.position.y
-        for _, area in ipairs(exists) do
-            if position.y + height + 2 <= area.left_top.y then
-                break
+        for _, clearing in pairs(icw.room_clearings or {}) do
+            if clearing.surface == surface then
+                occupied_areas[#occupied_areas + 1] = clearing.area
             end
-            position.y = Math.max(position.y, area.right_bottom.y + 2)
+        end
+
+        for index, room in ipairs(rooms) do
+            local area = room.area
+            local room_wagon = icw.wagons[room.carriage.unit_number]
+            if not first_room and (room_wagon.surface ~= surface or room_wagon.area.left_top.x ~= area.left_top.x or room_wagon.area.left_top.y ~= area.left_top.y) then
+                first_room = index
+            end
+            if first_room then
+                local area_is_free = true
+                for _, occupied in ipairs(occupied_areas) do
+                    if occupied.left_top.x < area.right_bottom.x and area.left_top.x < occupied.right_bottom.x and occupied.left_top.y < area.right_bottom.y and area.left_top.y < occupied.right_bottom.y then
+                        area_is_free = false
+                        break
+                    end
+                end
+                if not area_is_free or surface.count_entities_filtered({ area = area, force = 'player', limit = 1 }) > 0 then
+                    first_room = nil
+                    break
+                end
+            end
         end
     end
 
-    train.rooms, train.layout = plan_train_rooms(carriages, icw, position.x, position.y)
-    train.top_y = train.layout.top_y
+    if first_room and first_room > 1 then
+        for index = 1, first_room - 1 do
+            train.wagons[index] = carriages[index].unit_number
+        end
+        train.rooms = {}
+        for index = first_room, #rooms do
+            train.rooms[#train.rooms + 1] = rooms[index]
+        end
+        train.layout = layout
+    else
+        local position = get_offset(icw, surface, icw.offsets)
+        if icw.default_surface then
+            icw.offsets = icw.offsets + icw.offset_increment
+        else
+            local exists = {}
+            for _, existing in pairs(icw.wagons) do
+                if existing.surface == surface then
+                    exists[#exists + 1] = existing.area
+                end
+            end
+            table.sort(exists, function (a, b)
+                return a.left_top.y < b.left_top.y
+            end)
+            local height = layout.top_y - layout.position.y
+            for _, area in ipairs(exists) do
+                if position.y + height + 2 <= area.left_top.y then
+                    break
+                end
+                position.y = Math.max(position.y, area.right_bottom.y + 2)
+            end
+        end
+
+        train.rooms, train.layout = plan_train_rooms(carriages, icw, position.x, position.y)
+        train.top_y = train.layout.top_y
+    end
+
     train.rolling_stock_train_id = carriages[1].train.id
     batch.pending = batch.pending + 1
-    Task.set_timeout_in_ticks(5, construct_train_token, { icw = icw, batch = batch, train = train, index = 1 })
+
+    local market = WPT.get('market')
+    local deadline
+    if icw.default_surface and market and market.valid then
+        deadline = game.tick + room_generation_timeout
+        for _, room in ipairs(train.rooms) do
+            for _, chunk_position in ipairs(get_missing_room_chunks(surface, room.area)) do
+                surface.request_to_generate_chunks(chunk_position, 0)
+            end
+        end
+    end
+    Task.set_timeout_in_ticks(5, construct_train_token, { icw = icw, batch = batch, train = train, index = 1, deadline = deadline })
 end
 
 local function prepare_train(icw, batch, train, locomotive, rebuild)
@@ -1516,18 +1732,21 @@ local function prepare_train(icw, batch, train, locomotive, rebuild)
 
     local carriages = order_carriages(train.carriages, locomotive)
     local ready = true
+    local building = false
     for _, carriage in ipairs(carriages) do
-        local wagon = icw.wagons[carriage.unit_number] or Public.create_wagon(icw, carriage)
+        local wagon = icw.wagons[carriage.unit_number] or Public.create_wagon(icw, carriage, true)
         if not wagon then
             ready = false
         elseif not validate_entity(wagon.surface) then
             wagon.surface = Public.create_room_surface(icw, carriage.unit_number, wagon.chunk_position)
             Public.create_wagon_room(icw, wagon)
+        elseif wagon.room_build then
+            building = true
         elseif (rebuild or not icw.layout_migrated) and not restore_room_access(icw, wagon) then
             ready = false
         end
     end
-    if ready and #carriages > 1 then
+    if ready and not building and #carriages > 1 then
         construct_train(icw, batch, carriages, rebuild)
     end
     return ready
@@ -1573,7 +1792,7 @@ function Public.reconstruct_all_trains(reset_carriages)
             clear_saved_carriages(icw, unit_number)
             kick_players_from_surface(wagon)
             kill_wagon_doors(icw, wagon)
-            clear_room_area(wagon.surface, wagon.area)
+            clear_room_area(icw, wagon.surface, wagon.area)
             icw.wagons[unit_number] = nil
             if icw.current_wagon_index == unit_number then
                 icw.current_wagon_index = nil

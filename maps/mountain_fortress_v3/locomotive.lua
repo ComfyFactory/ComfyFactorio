@@ -331,6 +331,54 @@ local function give_passive_xp(data)
     )
 end
 
+local function apply_aura_effects()
+    local locomotive = Public.get('locomotive')
+    local loco_surface = Public.get('loco_surface')
+    if not (locomotive and locomotive.valid and loco_surface and loco_surface.valid) then
+        return
+    end
+
+    local upgrades = Public.get('upgrades')
+    local default_surface = Public.get('default_surface')
+    local loco = locomotive.position
+    local loco_index = locomotive.surface.index
+    local radius = upgrades.locomotive_aura_radius ^ 2
+    local regeneration = upgrades.aura_regeneration * 0.004
+    local speed = upgrades.aura_speed * 0.1
+
+    Core.iter_connected_players(
+        function (player)
+            local character = player.character
+            if not (character and character.valid) then
+                return
+            end
+
+            local position = player.physical_position
+            local surface_index = player.physical_surface.index
+            local inside
+            if surface_index == loco_index then
+                inside = ((position.x - loco.x) ^ 2 + (position.y - loco.y) ^ 2) < radius or (default_surface and Orient.is_interior(position))
+            else
+                inside = surface_index == loco_surface.index
+            end
+
+            local new_speed = inside and speed or 0
+            local current_speed = Modifiers.get_single_modifier(player, 'character_running_speed_modifier', 'aura') or 0
+            if current_speed ~= new_speed then
+                Modifiers.update_single_modifier(player, 'character_running_speed_modifier', 'aura', new_speed)
+                Modifiers.update_player_modifiers(player)
+            end
+
+            if inside and regeneration > 0 and character.health and character.health > 0 then
+                local max_health = character.max_health + player.character_health_bonus + player.force.character_health_bonus
+                if character.health < max_health then
+                    character.health = Math.min(max_health, character.health + max_health * regeneration)
+                end
+            end
+        end
+    )
+end
+
 local function fish_tag()
     local locomotive_cargo = Public.get('locomotive_cargo')
     if not (locomotive_cargo and locomotive_cargo.valid) then
@@ -502,7 +550,7 @@ local function set_locomotive_health()
 
     local health = Public.sync_train_health(this.locomotive_health)
     if health == 0 and not this.notified_game_over and not this.game_won then
-        Public.game_is_over()
+        Public.game_is_over('train_destroyed')
     end
 end
 
@@ -751,13 +799,83 @@ function Public.is_inside_zone(entity)
     return success
 end
 
+function Public.render_aura()
+    local this = Public.get()
+    local aura_render = this.aura_render
+    if aura_render then
+        for _, group in pairs({ aura_render.layers, aura_render.animated }) do
+            for _, object in pairs(group) do
+                if object.valid then
+                    object.destroy()
+                end
+            end
+        end
+        this.aura_render = nil
+    end
+
+    local locomotive = this.locomotive
+    if not locomotive or not locomotive.valid then
+        return
+    end
+
+    local radius = this.upgrades.locomotive_aura_radius
+    local full_circle = Math.pi * 2
+    local dash_count = 12
+    local layers = {}
+    local animated = {}
+
+    for _, width in ipairs({ 1.5, 4 }) do
+        layers[#layers + 1] =
+            rendering.draw_arc
+            {
+                surface = locomotive.surface,
+                target = locomotive,
+                color = { r = 0.04, g = 0.035, b = 0.025, a = 0.05 },
+                min_radius = radius - width,
+                max_radius = radius,
+                start_angle = 0,
+                angle = full_circle,
+                draw_on_ground = true,
+                only_in_alt_mode = true
+            }
+    end
+
+    layers[#layers + 1] =
+        rendering.draw_circle
+        {
+            surface = locomotive.surface,
+            target = locomotive,
+            color = { r = 0.52, g = 0.455, b = 0.325, a = 0.65 },
+            filled = false,
+            radius = radius,
+            width = 3,
+            only_in_alt_mode = true
+        }
+
+    for index = 1, dash_count do
+        animated[index] =
+            rendering.draw_arc
+            {
+                surface = locomotive.surface,
+                target = locomotive,
+                color = { r = 0.441, g = 0.297, b = 0.099, a = 0.45 },
+                min_radius = radius - 1.1,
+                max_radius = radius - 0.7,
+                start_angle = (game.tick * 0.024 / radius + (index - 1) * full_circle / dash_count) % full_circle,
+                angle = full_circle / dash_count * 0.45,
+                only_in_alt_mode = true
+            }
+    end
+
+    this.aura_render = { layers = layers, animated = animated, radius = radius }
+end
+
 function Public.render_train_hp()
     local active_surface_index = Public.get('active_surface_index')
     local surface = game.surfaces[active_surface_index]
 
     local locomotive_health = Public.get('locomotive_health')
     local locomotive_max_health = Public.get('locomotive_max_health')
-    local upgrades = Public.get('upgrades')
     local locomotive = Public.get('locomotive')
     if not locomotive or not locomotive.valid then
         return
@@ -781,10 +899,11 @@ function Public.render_train_hp()
         'caption',
         rendering.draw_text
         {
-            text = { 'mtn_v3_train.comfy_choo_choo' },
+            text = Public.get_train_caption(),
+            use_rich_text = true,
             surface = surface,
             target = { entity = locomotive, offset = { 0, -3.5 } },
-            color = { 0, 0, 255 },
+            color = { 215, 210, 198 },
             scale = 1.80,
             font = 'default-game',
             alignment = 'center',
@@ -800,7 +919,7 @@ function Public.render_train_hp()
             text = { 'mtn_v3_train.hp', locomotive_health, locomotive_max_health },
             surface = surface,
             target = { entity = locomotive, offset = { 0, -2.0 } },
-            color = { 0, 0, 255 },
+            color = { 180, 176, 166 },
             scale = 1.40,
             font = 'default-game',
             alignment = 'center',
@@ -809,19 +928,7 @@ function Public.render_train_hp()
         }
     )
 
-    Public.set(
-        'circle',
-        rendering.draw_circle
-        {
-            surface = surface,
-            target = locomotive,
-            color = { 0, 0, 255 },
-            filled = false,
-            radius = upgrades.locomotive_aura_radius,
-            only_in_alt_mode = true,
-            width = 10
-        }
-    )
+    Public.render_aura()
 end
 
 function Public.transfer_pollution()
@@ -946,6 +1053,17 @@ end
 local function tick()
     local ticker = game.tick
 
+    local aura_render = Public.get('aura_render')
+    if aura_render then
+        local full_circle = Math.pi * 2
+        local dash_count = #aura_render.animated
+        for index, object in ipairs(aura_render.animated) do
+            if object.valid then
+                object.start_angle = (ticker * 0.024 / aura_render.radius + (index - 1) * full_circle / dash_count) % full_circle
+            end
+        end
+    end
+
     if ticker % 30 == 0 then
         -- check_on_player_changed_surface()
         set_locomotive_health()
@@ -956,6 +1074,7 @@ local function tick()
 
     if ticker % 120 == 0 then
         boost_players()
+        apply_aura_effects()
         clear_train_area_biters()
     end
 

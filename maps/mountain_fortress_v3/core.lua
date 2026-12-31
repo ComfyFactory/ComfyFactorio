@@ -34,6 +34,9 @@ Public.market = require 'maps.mountain_fortress_v3.locomotive.market'
 Public.permission_groups = require 'maps.mountain_fortress_v3.locomotive.permission_groups'
 Public.spawn_locomotive = require 'maps.mountain_fortress_v3.locomotive.spawn_locomotive'
 Public.charging_station = require 'maps.mountain_fortress_v3.charging_station'
+Public.player_ranks = require 'maps.mountain_fortress_v3.player_ranks'
+Public.cutscene = require 'maps.mountain_fortress_v3.cutscene'
+Public.stateful_objectives = require 'maps.mountain_fortress_v3.stateful.objectives'
 
 
 return Public

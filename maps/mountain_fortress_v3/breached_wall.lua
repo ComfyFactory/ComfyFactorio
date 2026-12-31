@@ -21,6 +21,7 @@ local disabled_controllers =
     [defines.controllers.editor] = true,
     [defines.controllers.remote] = true,
     [defines.controllers.spectator] = true,
+    [defines.controllers.cutscene] = true,
 }
 
 local clear_breach_text_and_render = function ()
@@ -567,7 +568,8 @@ local function distance(player)
                 return
             end
         end
-        if breach_max_times then
+        local pre_final_battle = Public.get('pre_final_battle')
+        if breach_max_times and not pre_final_battle then
             local placed_trains_in_zone = Public.get('placed_trains_in_zone')
             local biters = Public.get('biters')
             if breached_wall == better_loot_from_zone - 2 then
@@ -577,6 +579,7 @@ local function distance(player)
             rpg_extra.breached_walls = rpg_extra.breached_walls + 1
             rpg_extra.reward_new_players = bonus_xp_on_join * rpg_extra.breached_walls
             Public.set('breached_wall', breached_wall + 1)
+            WD.on_wall_breached()
             local new_zone = breached_wall + 1
             local chapter_coins = 1000 + new_zone * 150
             Public.give_team_coins(chapter_coins)

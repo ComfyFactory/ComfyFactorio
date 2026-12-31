@@ -1,4 +1,4 @@
--- by gerkiz for Comfy
+-- by Gerkiz for Comfy
 local Commands = require 'utils.commands'
 local Event = require 'utils.event'
 local Global = require 'utils.global'
@@ -21,6 +21,8 @@ Global.register(
     end
 )
 
+--- Sets a scenario with a name so that it is tracked by the backend.
+--- @param name string
 function Public.set_scenario(name)
     current_scenario = name
     Server.on_scenario_changed(name, function () end)

@@ -3,7 +3,6 @@ local Public = require 'maps.mountain_fortress_v3.table'
 local ICW = require 'maps.mountain_fortress_v3.icw.main'
 local WD = require 'modules.wave_defense.table'
 local Session = require 'utils.datastore.session_data'
-local Difficulty = require 'modules.difficulty_vote_by_amount'
 local RPG = require 'modules.rpg.main'
 local Gui = require 'utils.gui'
 local Server = require 'utils.server'
@@ -47,12 +46,10 @@ local function add_mystical_chest(surface)
             this.mystical_chest.destroy()
         end
 
-        local req_chest = surface.find_entities_filtered { name = 'requester-chest', position = { x = this.market.position.x, y = this.market.position.y + 2 } }
-        if req_chest and #req_chest > 0 then
-            req_chest[#req_chest].destroy()
-        end
+        local position = { x = this.market.position.x, y = this.market.position.y + 2 }
+        local req_chest = surface.find_entities_filtered { name = 'requester-chest', position = position }
 
-        this.mystical_chest = surface.create_entity { name = 'requester-chest', position = { x = this.market.position.x, y = this.market.position.y + 2 }, force = 'neutral' }
+        this.mystical_chest = req_chest[#req_chest] or surface.create_entity { name = 'requester-chest', position = position, force = 'neutral' }
         this.mystical_chest.minable_flag = false
         this.mystical_chest.destructible = false
         if not this.mystical_chest_price then
@@ -268,7 +265,7 @@ local function get_items(player)
         }
     end
 
-    if upgrades.xp_points_upgrade == market_limits.xp_points_limit then
+    if upgrades.xp_points_upgrade >= market_limits.xp_points_limit then
         main_market_items['xp_points_boost'] =
         {
             stack = 1,
@@ -293,6 +290,46 @@ local function get_items(player)
             static = true
         }
     end
+
+    local aura_regeneration_available = upgrades.aura_regeneration < market_limits.aura_regeneration_limit
+    main_market_items['aura_regeneration'] =
+    {
+        stack = 1,
+        value = 'coin',
+        price = Math.round(fixed_prices.aura_regeneration_cost * (1 + upgrades.aura_regeneration)),
+        tooltip = aura_regeneration_available and { 'main_market.aura_regeneration', upgrades.aura_regeneration, market_limits.aura_regeneration_limit } or { 'locomotive.limit_reached' },
+        sprite = 'item/raw-fish',
+        enabled = aura_regeneration_available,
+        upgrade = true,
+        static = true
+    }
+
+    local aura_speed_available = upgrades.aura_speed < market_limits.aura_speed_limit
+    main_market_items['aura_speed'] =
+    {
+        stack = 1,
+        value = 'coin',
+        price = Math.round(fixed_prices.aura_speed_cost * (1 + upgrades.aura_speed)),
+        tooltip = aura_speed_available and { 'main_market.aura_speed', upgrades.aura_speed, market_limits.aura_speed_limit } or { 'locomotive.limit_reached' },
+        sprite = 'item/exoskeleton-equipment',
+        enabled = aura_speed_available,
+        upgrade = true,
+        static = true
+    }
+
+    local shield_status, shield_minutes = Public.get_train_shield_status()
+    local train_shield_available = shield_status == 'available'
+    main_market_items['train_shield'] =
+    {
+        stack = 1,
+        value = 'coin',
+        price = Math.round(fixed_prices.train_shield_cost * (1 + upgrades.train_shield.bought)),
+        tooltip = train_shield_available and { 'main_market.train_shield', market_limits.train_shield_limit } or { 'main_market.train_shield_' .. shield_status, shield_minutes },
+        sprite = 'item/energy-shield-equipment',
+        enabled = train_shield_available,
+        upgrade = true,
+        static = true
+    }
 
     if upgrades.explosive_bullets_purchased then
         main_market_items['explosive_bullets'] =
@@ -1420,10 +1457,16 @@ local function gui_click(event)
     local player_item_count = get_item_count(player, item.value)
     local this = Public.get()
 
+    if (item.upgrade or item.player_upgrade) and (item.enabled == false or player_item_count < price) then
+        redraw_market_items(data.item_frame, player, data.search_text)
+        redraw_coins_left(data.coins_left, player)
+        return
+    end
+
     if name == 'upgrade_pickaxe' then
         remove_item_count(player, item.value, price)
 
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
 
         this.upgrades.pickaxe_tier = this.upgrades.pickaxe_tier + item.stack
 
@@ -1471,7 +1514,7 @@ local function gui_click(event)
 
         local message = ({ 'locomotive.health_bought_info', shopkeeper, player.name, format_number(price, true) })
 
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
 
         Alert.alert_all_players(5, message, nil, nil, nil, 'global')
         Server.to_discord_bold(
@@ -1495,7 +1538,7 @@ local function gui_click(event)
         remove_item_count(player, item.value, price)
 
 
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
 
         local message = ({ 'locomotive.aura_bought_info', shopkeeper, player.name, format_number(price, true) })
 
@@ -1510,34 +1553,7 @@ local function gui_click(event)
         this.upgrades.aura_upgrades = this.upgrades.aura_upgrades + item.stack
         this.upgrades.train_upgrade_contribution = this.upgrades.train_upgrade_contribution + price
 
-        if this.circle and this.circle.valid then
-            this.circle.destroy()
-        end
-        local difficulty_index = Difficulty.get('index')
-
-        local fill_circle = false
-        if difficulty_index == 2 or difficulty_index == 3 then
-            fill_circle = true
-        end
-
-        if not this.locomotive or not this.locomotive.valid then
-            Server.output_script_data('Locomotive not valid, skipping circle draw')
-            return
-        else
-            this.circle =
-                rendering.draw_circle
-                {
-                    surface = game.surfaces[this.active_surface_index],
-                    target = this.locomotive,
-                    color = this.locomotive.color,
-                    filled = false,
-                    radius = this.upgrades.locomotive_aura_radius,
-                    only_in_alt_mode = fill_circle,
-                    width = 10
-                }
-        end
-
-
+        Public.render_aura()
 
         redraw_market_items(data.item_frame, player, data.search_text)
         redraw_coins_left(data.coins_left, player)
@@ -1549,7 +1565,7 @@ local function gui_click(event)
         remove_item_count(player, item.value, price)
         local message = ({ 'locomotive.xp_bought_info', shopkeeper, player.name, format_number(price, true) })
 
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
 
         Alert.alert_all_players(5, message, nil, nil, nil, 'minor', 'xp')
         Server.to_discord_bold(
@@ -1568,6 +1584,41 @@ local function gui_click(event)
         return
     end
 
+    if name == 'aura_regeneration' or name == 'aura_speed' or name == 'train_shield' then
+        remove_item_count(player, item.value, price)
+
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
+
+        local upgrade_name
+        if name == 'aura_regeneration' then
+            upgrade_name = 'train aura regeneration'
+            this.upgrades.aura_regeneration = this.upgrades.aura_regeneration + item.stack
+        elseif name == 'aura_speed' then
+            upgrade_name = 'train aura movement speed'
+            this.upgrades.aura_speed = this.upgrades.aura_speed + item.stack
+        else
+            upgrade_name = 'an emergency train shield'
+            this.upgrades.train_shield.charged = true
+            this.upgrades.train_shield.bought = this.upgrades.train_shield.bought + 1
+            Public.update_train_caption()
+        end
+        this.upgrades.train_upgrade_contribution = this.upgrades.train_upgrade_contribution + price
+
+        local message = ({ 'locomotive.' .. name .. '_bought_info', shopkeeper, player.name, format_number(price, true) })
+        Alert.alert_all_players(5, message, nil, nil, nil, 'global')
+        Server.to_discord_bold(
+            table.concat
+            {
+                player.name .. ' has bought ' .. upgrade_name .. ' for ' .. format_number(price, true) .. ' coins.'
+            }
+        )
+
+        redraw_market_items(data.item_frame, player, data.search_text)
+        redraw_coins_left(data.coins_left, player)
+
+        return
+    end
+
     if name == 'explosive_bullets' then
         remove_item_count(player, item.value, price)
         local message = (
@@ -1578,7 +1629,7 @@ local function gui_click(event)
                 format_number(price, true)
             })
 
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
 
         Alert.alert_all_players(5, message, nil, nil, nil, 'global')
         Server.to_discord_bold(
@@ -1606,7 +1657,7 @@ local function gui_click(event)
                 format_number(price, true)
             })
 
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
 
         Alert.alert_all_players(5, message, nil, nil, nil, 'global')
         Server.to_discord_bold(
@@ -1625,7 +1676,7 @@ local function gui_click(event)
 
     if name == 'flamethrower_turrets' then
         remove_item_count(player, item.value, price)
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
 
         if item.stack >= 1 then
             local message = (
@@ -1671,7 +1722,7 @@ local function gui_click(event)
         remove_item_count(player, item.value, price)
 
 
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
 
         if item.stack >= 1 and this.upgrades.landmine.bought % 10 == 0 then
             local message = (
@@ -1820,7 +1871,7 @@ local function gui_click(event)
             }
         )
 
-        Event.raise(Public.events.on_market_item_purchased, { cost = price })
+        Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = price })
         redraw_market_items(data.item_frame, player, data.search_text)
         redraw_coins_left(data.coins_left, player)
         return
@@ -1869,7 +1920,7 @@ local function gui_click(event)
         this.upgrades.train_upgrade_contribution = this.upgrades.train_upgrade_contribution + cost
     end
 
-    Event.raise(Public.events.on_market_item_purchased, { cost = cost })
+    Event.raise(Public.events.on_market_item_purchased, { player_index = player.index, cost = cost })
     redraw_market_items(data.item_frame, player, data.search_text)
     redraw_coins_left(data.coins_left, player)
 end
@@ -2050,6 +2101,16 @@ local function create_market(data, rebuild)
     this.market.destructible = false
 
     Public.spawn_biter()
+
+    local loco_market_tiles = {}
+    for dx = -7, 7, 1 do
+        for dy = -7, 7, 1 do
+            if Math.max(Math.abs(dx), Math.abs(dy)) >= 6 then
+                loco_market_tiles[#loco_market_tiles + 1] = { name = 'stone-path', position = { x = center_position.x + dx, y = center_position.y + dy } }
+            end
+        end
+    end
+    loco_surface.set_tiles(loco_market_tiles, true)
 
     for x = center_position.x - 5, center_position.x + 5, 1 do
         for y = center_position.y - 5, center_position.y + 5, 1 do
