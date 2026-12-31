@@ -127,6 +127,9 @@ end
 --![[Test map spawns all entities for testing]]--
 --require 'maps.test_map.main'
 
+--![[Lobby where players vote for the next map - it's here only for testing purposes]]--
+--require 'maps.lobby.main'
+
 ---------------- !ENABLE MODULES HERE ----------------
 --require 'modules.rpg.main'
 --require 'modules.admins_operate_biters'
