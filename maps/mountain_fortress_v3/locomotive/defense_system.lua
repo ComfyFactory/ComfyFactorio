@@ -12,7 +12,8 @@ local function create_defense_system(position, name, target)
     local active_surface_index = Public.get('active_surface_index')
     local surface = game.surfaces[active_surface_index]
 
-    local random_angles = {
+    local random_angles =
+    {
         Math.rad(Math.random(359)),
         Math.rad(Math.random(359)),
         Math.rad(Math.random(359)),
@@ -22,7 +23,7 @@ local function create_defense_system(position, name, target)
     surface.create_entity(
         {
             name = name,
-            position = {x = position.x, y = position.y},
+            position = { x = position.x, y = position.y },
             target = target,
             speed = 1.5,
             force = 'player'
@@ -31,7 +32,8 @@ local function create_defense_system(position, name, target)
     surface.create_entity(
         {
             name = name,
-            position = {
+            position =
+            {
                 x = position.x + 12 * Math.cos(random_angles[1]),
                 y = position.y + 12 * Math.sin(random_angles[1])
             },
@@ -43,7 +45,8 @@ local function create_defense_system(position, name, target)
     surface.create_entity(
         {
             name = name,
-            position = {
+            position =
+            {
                 x = position.x + 12 * Math.cos(random_angles[2]),
                 y = position.y + 12 * Math.sin(random_angles[2])
             },
@@ -55,7 +58,8 @@ local function create_defense_system(position, name, target)
     surface.create_entity(
         {
             name = name,
-            position = {
+            position =
+            {
                 x = position.x + 12 * Math.cos(random_angles[3]),
                 y = position.y + 12 * Math.sin(random_angles[3])
             },
@@ -67,7 +71,8 @@ local function create_defense_system(position, name, target)
     surface.create_entity(
         {
             name = name,
-            position = {
+            position =
+            {
                 x = position.x + 12 * Math.cos(random_angles[4]),
                 y = position.y + 12 * Math.sin(random_angles[4])
             },
@@ -87,7 +92,7 @@ function Public.enable_poison_defense(pos)
         return
     end
     pos = pos or locomotive.position
-    create_defense_system({x = pos.x, y = pos.y}, 'poison-cloud', pos)
+    create_defense_system({ x = pos.x, y = pos.y }, 'poison-cloud', pos)
 end
 
 function Public.enable_robotic_defense(pos)
@@ -100,7 +105,7 @@ function Public.enable_robotic_defense(pos)
     end
 
     pos = pos or locomotive.position
-    create_defense_system({x = pos.x, y = pos.y}, 'destroyer-capsule', pos)
+    create_defense_system({ x = pos.x, y = pos.y }, 'destroyer-capsule', pos)
 end
 
 function Public.get_train_caption()
