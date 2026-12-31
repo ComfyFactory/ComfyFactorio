@@ -685,6 +685,12 @@ local function on_step_tick()
             end
             if slot and was_standing[player.index] ~= index then
                 player.play_sound({ path = (slot.available or slot.can_join) and open_sound or closed_sound })
+                if this.phase == 'gathering' and slot.available then
+                    local missing_votes = this.quorum - this.voters
+                    if missing_votes > 0 then
+                        player.print({ 'lobby.players_needed', missing_votes, { 'lobby.name_' .. slot.key } })
+                    end
+                end
             end
         end
     end
