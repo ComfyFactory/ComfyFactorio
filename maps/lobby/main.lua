@@ -24,6 +24,20 @@ local huge_rock = has_space and 'huge-volcanic-rock' or 'huge-rock'
 local tunnel_half_width = 5.5
 local open_sound = 'utility/console_platform_created'
 local closed_sound = 'utility/cannot_build'
+local blocked_actions =
+{
+    defines.input_action.build,
+    defines.input_action.build_rail,
+    defines.input_action.build_terrain,
+    defines.input_action.undo,
+    defines.input_action.drop_item,
+    defines.input_action.drop_blueprint_record,
+    defines.input_action.grab_blueprint_record,
+    defines.input_action.import_blueprint,
+    defines.input_action.import_blueprint_string,
+    defines.input_action.import_blueprints_filtered,
+    defines.input_action.open_blueprint_library_gui,
+}
 
 ScenarioRegistry.set_scenario(ScenarioRegistry.lobby_scenario)
 Autostash.set_enabled(false)
@@ -681,6 +695,11 @@ local function on_init()
     info.localised_category = 'lobby'
     info.main_caption_color = { r = 255, g = 190, b = 90 }
     info.sub_caption_color = { r = 170, g = 170, b = 170 }
+
+    local default_group = game.permissions.get_group('Default')
+    for _, action in ipairs(blocked_actions) do
+        default_group.set_allows_action(action, false)
+    end
 
     game.forces.player.character_running_speed_modifier = 0.5
     create_surface()
