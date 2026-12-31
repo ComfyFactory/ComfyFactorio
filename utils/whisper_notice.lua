@@ -31,20 +31,6 @@ local function get_player_data(player, remove)
     return this[player.name]
 end
 
-local has_accepted_token =
-    Task.register(
-        function (data)
-            local player_name = data.key
-            local value = data.value
-            if value and value.accepted then
-                this[player_name] =
-                {
-                    accepted_whisper_tos = true
-                }
-            end
-        end
-    )
-
 local function remove_target_frame(target_frame)
     Gui.remove_data_recursively(target_frame)
     target_frame.destroy()
@@ -105,6 +91,30 @@ local function draw_notice_frame(player)
     player.opened = main_frame
 end
 
+local has_accepted_token =
+    Task.register(
+        function (data)
+            local player_name = data.key
+            local value = data.value
+            if value and value.accepted then
+                this[player_name] =
+                {
+                    accepted_whisper_tos = true
+                }
+                return
+            end
+
+            local player = game.get_player(player_name)
+            if not player or not player.valid or not player.connected then
+                return
+            end
+            if get_player_data(player).accepted_whisper_tos then
+                return
+            end
+            draw_notice_frame(player)
+        end
+    )
+
 local function on_console_command(event)
     if not event.player_index then
         return
@@ -133,32 +143,10 @@ local function on_console_command(event)
         return
     end
 
-    draw_notice_frame(player)
+    try_get_data(whisper_dataset, player.name, has_accepted_token)
 end
 
 Event.add(defines.events.on_console_command, on_console_command)
-Event.add(
-    defines.events.on_player_joined_game,
-    function (event)
-        local player = game.get_player(event.player_index)
-        if not player or not player.valid then
-            return
-        end
-
-        local gui_data = get_player_data(player)
-        if gui_data.accepted_whisper_tos then
-            return
-        end
-
-        local secs = Server.get_current_time()
-
-        if not secs then
-            return
-        else
-            try_get_data(whisper_dataset, player.name, has_accepted_token)
-        end
-    end
-)
 
 Gui.on_click(
     save_button_name,

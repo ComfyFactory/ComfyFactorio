@@ -49,6 +49,10 @@ Public.group_size_modifier_raffle_size = #Public.group_size_modifier_raffle
 function Public.reset_wave_defense()
     this.boss_wave = false
     this.boss_wave_warning = false
+    this.wave_phase = nil
+    this.wave_lanes = nil
+    this.wave_lane_width = nil
+    this.wave_direction = nil
     this.boost_spawner_sizes_wave_is_above = 1000
     this.boost_units_when_wave_is_above = 200
     this.boost_bosses_when_wave_is_above = 50
@@ -113,6 +117,8 @@ function Public.reset_wave_defense()
         index = 0
     }
     this.enable_random_spawn_positions = false
+    this.wave_pulse = false
+    this.wave_pulse_groups = 0
     this.enable_side_target = false
     this.enable_group_tactics = true
     this.enable_threat_log = true
@@ -145,6 +151,7 @@ function Public.reset_wave_defense()
         group_tactics = {},
         tactics_cursor = 0,
         unit_group_last_command = {},
+        unit_group_targets = {},
         unit_group_pos =
         {
             index = 0,
@@ -543,6 +550,10 @@ end
 -- @param <boolean>
 function Public.enable_inverted(boolean)
     this.inverted = boolean or false
+end
+
+function Public.enable_wave_pulse(boolean)
+    this.wave_pulse = boolean or false
 end
 
 function Public.set_spawn_along_x(boolean)

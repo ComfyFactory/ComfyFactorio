@@ -81,32 +81,18 @@ end
 local function remove_unit(entity)
     local generated_units = Public.get('generated_units')
     local unit_number = entity.unit_number
-    if not generated_units.active_biters[unit_number] then
-        return
-    end
-    local m = 1
-    local biter_health_boost_units = BiterHealthBooster.get('biter_health_boost_units')
-    if not biter_health_boost_units then
+    local tracked = unit_number and generated_units.active_biters[unit_number]
+    if not tracked then
         return
     end
     local threat_values = Public.get('threat_values')
-
-    if biter_health_boost_units[unit_number] then
-        m = 1 / biter_health_boost_units[unit_number][2]
-    end
-    local active_threat_loss = Math.round((threat_values[entity.name] or 1) * m, 2)
-    local active_biter_threat = Public.get('active_biter_threat')
-    Public.set('active_biter_threat', active_biter_threat - active_threat_loss)
+    local biter_health_boost = BiterHealthBooster.get('biter_health_boost')
     local active_biter_count = Public.get('active_biter_count')
-    Public.set('active_biter_count', active_biter_count - 1)
+    local active_biter_threat = Public.get('active_biter_threat')
+    local active_threat_loss = tracked.threat or Math.round((threat_values[entity.name] or 1) * biter_health_boost, 2)
+    Public.set('active_biter_threat', Math.max(0, Math.round(active_biter_threat - active_threat_loss, 2)))
+    Public.set('active_biter_count', Math.max(0, active_biter_count - 1))
     generated_units.active_biters[unit_number] = nil
-
-    if active_biter_count <= 0 then
-        Public.set('active_biter_count', 0)
-    end
-    if active_biter_threat <= 0 then
-        Public.set('active_biter_threat', 0)
-    end
 end
 
 local place_nest_near_unit_group = function ()
@@ -501,6 +487,8 @@ local function on_entity_died(event)
         return
     end
 
+    remove_unit(entity)
+
     local threat_values = Public.get('threat_values')
     local disable_threat_below_zero = Public.get('disable_threat_below_zero')
     local valid_enemy_forces = Public.get('valid_enemy_forces')
@@ -511,7 +499,7 @@ local function on_entity_died(event)
     if entity.type == 'unit' then
         local biter_health_boost = BiterHealthBooster.get('biter_health_boost')
 
-        if not threat_values[entity.name] then
+        if not threat_values[entity.name] or not valid_enemy_forces[entity.force.name] then
             goto continue
         end
         if disable_threat_below_zero then
@@ -520,15 +508,12 @@ local function on_entity_died(event)
 
             if sub <= 0 or threat <= 0 then
                 Public.set('threat', 0)
-                remove_unit(entity)
                 goto continue
             end
             Public.set('threat', Math.round(threat - threat_values[entity.name] * biter_health_boost, 2))
-            remove_unit(entity)
         else
             local threat = Public.get('threat')
             Public.set('threat', Math.round(threat - threat_values[entity.name] * biter_health_boost, 2))
-            remove_unit(entity)
         end
         ::continue::
     else

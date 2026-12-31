@@ -14,6 +14,7 @@ local tick_tack_trap = require 'utils.functions.tick_tack_trap'
 
 local simplex_noise = require 'utils.math.simplex_noise'.d2
 local Event = require 'utils.event'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local table_insert = table.insert
 local math_random = math.random
 
@@ -408,6 +409,8 @@ local on_init = function ()
     T.main_caption_color = { r = 0, g = 120, b = 0 }
     T.sub_caption_color = { r = 255, g = 0, b = 255 }
 end
+
+ScenarioRegistry.set_scenario('Choppy')
 
 Event.on_init(on_init)
 Event.add(defines.events.on_research_finished, on_research_finished)

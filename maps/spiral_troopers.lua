@@ -2,6 +2,7 @@
 --spiral troopers-- mewmew wrote this -- inspired from kyte
 
 local event = require 'utils.event'
+local ScenarioRegistry = require 'utils.scenario_registry'
 require 'modules.dynamic_landfill'
 require 'modules.spawners_contain_biters'
 require 'modules.satellite_score'
@@ -428,7 +429,7 @@ worm_raffle[10] = { 'medium-worm-turret', 'medium-worm-turret', 'big-worm-turret
 
 local function on_chunk_generated(event)
     local surface = game.surfaces['spiral_troopers']
-    if event.surface.name ~= surface.name then
+    if not surface or event.surface.name ~= surface.name then
         return
     end
 
@@ -532,14 +533,14 @@ local function on_player_joined_game(event)
         map_gen_settings.cliff_settings = { cliff_elevation_interval = 50, cliff_elevation_0 = 50 }
         map_gen_settings.autoplace_controls =
         {
-            ['coal'] = { frequency = 'none', size = 'none', richness = 'none' },
-            ['stone'] = { frequency = 'none', size = 'none', richness = 'none' },
-            ['copper-ore'] = { frequency = 'none', size = 'none', richness = 'none' },
-            ['iron-ore'] = { frequency = 'none', size = 'none', richness = 'none' },
-            ['uranium-ore'] = { frequency = 'none', size = 'none', richness = 'none' },
-            ['crude-oil'] = { frequency = 'none', size = 'none', richness = 'none' },
-            ['trees'] = { frequency = 'none', size = 'none', richness = 'none' },
-            ['enemy-base'] = { frequency = 'none', size = 'none', richness = 'very-good' }
+            ['coal'] = { frequency = 1, size = 0, richness = 0 },
+            ['stone'] = { frequency = 1, size = 0, richness = 0 },
+            ['copper-ore'] = { frequency = 1, size = 0, richness = 0 },
+            ['iron-ore'] = { frequency = 1, size = 0, richness = 0 },
+            ['uranium-ore'] = { frequency = 1, size = 0, richness = 0 },
+            ['crude-oil'] = { frequency = 1, size = 0, richness = 0 },
+            ['trees'] = { frequency = 1, size = 0, richness = 0 },
+            ['enemy-base'] = { frequency = 1, size = 0, richness = 0 }
         }
         game.create_surface('spiral_troopers', map_gen_settings)
 
@@ -690,6 +691,8 @@ local function on_tick(event)
         end
     end
 end
+
+ScenarioRegistry.set_scenario('Spiral_Troopers')
 
 event.add(defines.events.on_tick, on_tick)
 --event.add(defines.events.on_entity_damaged, on_entity_damaged)

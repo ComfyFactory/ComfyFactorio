@@ -216,6 +216,36 @@ local function toggle_state(player, label, modifier)
     end
 end
 
+function Public.update_bonus_stats(player)
+    local frame = player.gui.screen[main_frame_name]
+    if not frame or not frame.valid or not player.character or not player.character.valid then
+        return
+    end
+    local data = Gui.get_data(frame)
+    if not data or not data.bonus_stats then
+        return
+    end
+
+    local force = player.force
+    local health_bonus = player.character_health_bonus + force.character_health_bonus
+    local bonus_values =
+    {
+        max_health = tostring(Math.floor(prototypes.entity.character.get_max_health('normal') + health_bonus)),
+        mining_speed = Math.round((force.manual_mining_speed_modifier + player.character_mining_speed_modifier + 1) * 100) .. '%',
+        slot_bonus = '+ ' .. Math.round(force.character_inventory_slots_bonus + player.character_inventory_slots_bonus),
+        reach_distance = '+ ' .. (force.character_reach_distance_bonus + player.character_reach_distance_bonus),
+        crafting_speed = Math.round((force.manual_crafting_speed_modifier + player.character_crafting_speed_modifier + 1) * 100) .. '%',
+        running_speed = Math.round((force.character_running_speed_modifier + player.character_running_speed_modifier + 1) * 100) .. '%',
+        health_bonus = '+ ' .. Math.round(health_bonus)
+    }
+    for name, value in pairs(bonus_values) do
+        local element = data.bonus_stats[name]
+        if element and element.valid and element.caption ~= value then
+            element.caption = value
+        end
+    end
+end
+
 local function draw_main_frame(player, location)
     if not player.character then
         return
@@ -233,7 +263,8 @@ local function draw_main_frame(player, location)
         end
     end
 
-    local data = {}
+    local bonus_stats = {}
+    local data = { bonus_stats = bonus_stats }
     local rpg_extra = Public.get('rpg_extra')
     local rpg_t = Public.get_value_from_player(player.index)
 
@@ -336,7 +367,8 @@ local function draw_main_frame(player, location)
     local health_gui = add_gui_stat(left_bottom_table, Math.floor(player.character.health), w2, ({ 'rpg_gui.life_increase' }))
     data.health = health_gui
     local proto_char = prototypes.entity.character.get_max_health('normal')
-    add_gui_stat(left_bottom_table, Math.floor(proto_char + player.character_health_bonus + player.force.character_health_bonus), w2, ({ 'rpg_gui.life_maximum' }))
+    local max_health_value = tostring(Math.floor(proto_char + player.character_health_bonus + player.force.character_health_bonus))
+    bonus_stats.max_health = add_gui_stat(left_bottom_table, max_health_value, w2, ({ 'rpg_gui.life_maximum' }))
 
     local shield = 0
     local shield_max = 0
@@ -390,12 +422,12 @@ local function draw_main_frame(player, location)
     add_gui_description(right_bottom_table, ' ', w0)
     add_gui_description(right_bottom_table, ({ 'rpg_gui.mining_name' }), w1)
     local mining_speed_value = Math.round((player.force.manual_mining_speed_modifier + player.character_mining_speed_modifier + 1) * 100) .. '%'
-    add_gui_stat(right_bottom_table, mining_speed_value, w2)
+    bonus_stats.mining_speed = add_gui_stat(right_bottom_table, mining_speed_value, w2)
 
     add_gui_description(right_bottom_table, ' ', w0)
     add_gui_description(right_bottom_table, ({ 'rpg_gui.slot_name' }), w1)
     local slot_bonus_value = '+ ' .. Math.round(player.force.character_inventory_slots_bonus + player.character_inventory_slots_bonus)
-    add_gui_stat(right_bottom_table, slot_bonus_value, w2)
+    bonus_stats.slot_bonus = add_gui_stat(right_bottom_table, slot_bonus_value, w2)
 
     add_gui_description(right_bottom_table, ' ', w0)
     add_gui_description(right_bottom_table, ({ 'rpg_gui.melee_name' }), w1)
@@ -418,7 +450,6 @@ local function draw_main_frame(player, location)
     add_gui_description(right_bottom_table, '', w0, '', nil, 5)
     add_gui_description(right_bottom_table, '', w0, '', nil, 5)
 
-    local reach_distance_value = '+ ' .. (player.force.character_reach_distance_bonus + player.character_reach_distance_bonus)
     local reach_bonus_tooltip = (
         {
             'rpg_gui.bonus_tooltip',
@@ -433,7 +464,8 @@ local function draw_main_frame(player, location)
 
     add_gui_description(right_bottom_table, ' ', w0)
     add_gui_description(right_bottom_table, ({ 'rpg_gui.reach_distance' }), w1)
-    add_gui_stat(right_bottom_table, reach_distance_value, w2, reach_bonus_tooltip)
+    local reach_distance_value = '+ ' .. (player.force.character_reach_distance_bonus + player.character_reach_distance_bonus)
+    bonus_stats.reach_distance = add_gui_stat(right_bottom_table, reach_distance_value, w2, reach_bonus_tooltip)
 
     add_gui_description(right_bottom_table, '', w0, '', nil, 10)
     add_gui_description(right_bottom_table, '', w0, '', nil, 10)
@@ -442,18 +474,18 @@ local function draw_main_frame(player, location)
     add_gui_description(right_bottom_table, ' ', w0)
     add_gui_description(right_bottom_table, ({ 'rpg_gui.crafting_speed' }), w1)
     local crafting_speed_value = Math.round((player.force.manual_crafting_speed_modifier + player.character_crafting_speed_modifier + 1) * 100) .. '%'
-    add_gui_stat(right_bottom_table, crafting_speed_value, w2)
+    bonus_stats.crafting_speed = add_gui_stat(right_bottom_table, crafting_speed_value, w2)
 
     add_gui_description(right_bottom_table, ' ', w0)
     add_gui_description(right_bottom_table, ({ 'rpg_gui.running_speed' }), w1)
     local running_speed_value = Math.round((player.force.character_running_speed_modifier + player.character_running_speed_modifier + 1) * 100) .. '%'
-    add_gui_stat(right_bottom_table, running_speed_value, w2)
+    bonus_stats.running_speed = add_gui_stat(right_bottom_table, running_speed_value, w2)
 
     add_gui_description(right_bottom_table, ' ', w0)
     add_gui_description(right_bottom_table, ({ 'rpg_gui.health_bonus_name' }), w1)
-    local health_bonus_value = '+ ' .. Math.round((player.force.character_health_bonus + player.character_health_bonus))
     local health_tooltip = ({ 'rpg_gui.health_tooltip', Public.get_heal_modifier(player) })
-    add_gui_stat(right_bottom_table, health_bonus_value, w2, health_tooltip)
+    local health_bonus_value = '+ ' .. Math.round(player.force.character_health_bonus + player.character_health_bonus)
+    bonus_stats.health_bonus = add_gui_stat(right_bottom_table, health_bonus_value, w2, health_tooltip)
 
     add_gui_description(right_bottom_table, ' ', w0)
 
@@ -1099,21 +1131,16 @@ Gui.on_click(
             if not rpg_t.enable_entity_spawn then
                 player.print({ 'rpg_settings.cast_spell_enabled_label' }, { color = Color.success })
                 player.play_sound({ path = 'utility/armor_insert', volume_modifier = 0.75 })
-                if player.cursor_stack and player.cursor_stack.valid_for_read then
-                    player.get_main_inventory().insert(player.cursor_stack)
-                    player.cursor_stack.clear()
-                end
+                local cursor_cleared = player.clear_cursor()
                 local fishy = player.get_main_inventory().find_item_stack('raw-fish')
-                if player.cursor_stack and fishy then
+                if cursor_cleared and player.cursor_stack and fishy then
                     player.cursor_stack.transfer_stack(fishy)
                 end
 
                 rpg_t.enable_entity_spawn = true
             else
                 if player.cursor_stack and player.cursor_stack.valid_for_read and player.cursor_stack.name == 'raw-fish' then
-                    player.get_main_inventory().insert(player.cursor_stack)
-
-                    player.cursor_stack.clear()
+                    player.clear_cursor()
                 end
                 player.print({ 'rpg_settings.cast_spell_disabled_label' }, { color = Color.warning })
                 player.play_sound({ path = 'utility/cannot_build', volume_modifier = 0.75 })

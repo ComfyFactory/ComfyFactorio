@@ -59,7 +59,7 @@ Event.on_nth_tick(
         for i = 1, #players do
             local player = players[i]
             local label = player.gui.screen[ups_label]
-            if label and label.valid then
+            if label and label.valid and label.visible then
                 label.caption = caption
                 set_location(player)
             end
@@ -80,6 +80,7 @@ Commands.new('server-ups', 'Toggle the server UPS display!')
                 label.visible = false
                 player.print('Removed Server-UPS label.')
             else
+                label.caption = 'SUPS = ' .. Server.get_ups()
                 label.visible = true
                 set_location(player)
                 player.print('Added Server-UPS label.')

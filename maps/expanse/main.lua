@@ -21,6 +21,7 @@ local FT = require 'utils.functions.flying_texts'
 local Raffle = require 'utils.math.raffle'
 local Reset = require 'utils.functions.soft_reset'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 
 local expanse = {
     events = {
@@ -597,6 +598,8 @@ local function on_init()
     reset()
 end
 
+ScenarioRegistry.set_scenario('Expanse')
+
 local function map_reset(_event)
     SpaceMissions.reset_space(expanse)
     reset()
@@ -927,4 +930,11 @@ Event.add(expanse.events.invasion_warn, Functions.invasion_warn)
 Event.add(expanse.events.invasion_detonate, Functions.invasion_detonate)
 Event.add(expanse.events.invasion_trigger, Functions.invasion_trigger)
 Event.add(expanse.events.victory, victory)
-Event.add(expanse.events.map_reset, map_reset)
+Event.add(
+    expanse.events.map_reset,
+    function (event)
+        if not ScenarioRegistry.return_to_lobby() then
+            map_reset(event)
+        end
+    end
+)

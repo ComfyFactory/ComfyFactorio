@@ -410,7 +410,7 @@ function Public.set(key, value)
 end
 
 function Public.get_closing_timeout()
-    return math.round((this.closing_timeout - game.tick) / 60, 0)
+    return Math.round((this.closing_timeout - game.tick) / 60, 0)
 end
 
 function Public.has_votes_ended()

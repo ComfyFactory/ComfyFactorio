@@ -3,10 +3,7 @@ require 'maps.mountain_fortress_v3.icw.commands'
 local Event = require 'utils.event'
 local Functions = require 'maps.mountain_fortress_v3.icw.functions'
 local ICW = require 'maps.mountain_fortress_v3.icw.table'
-local Stateful = require 'maps.mountain_fortress_v3.stateful.table'
 local Public = {}
-
-local quality_size = Stateful.quality_size
 
 Public.reset = ICW.reset
 Public.get_table = ICW.get
@@ -157,9 +154,9 @@ local function on_entity_cloned(event)
     Functions.on_entity_cloned(source, destination)
 end
 
-function Public.register_wagon(wagon_entity)
+function Public.register_wagon(wagon_entity, deferred)
     local icw = ICW.get()
-    return Functions.create_wagon(icw, wagon_entity)
+    return Functions.create_wagon(icw, wagon_entity, deferred)
 end
 
 function Public.migrate_wagon(source, target)
@@ -180,16 +177,7 @@ local function on_rolling_stock_built(event)
         return
     end
 
-    local half_width = quality_size[entity.quality.name]
-    if not half_width or entity.type == 'artillery-wagon' then
-        return Functions.create_wagon(icw, entity)
-    end
-
-    local areas =
-    {
-        [entity.type] = { left_top = { x = -half_width, y = 0 }, right_bottom = { x = half_width, y = 100 } }
-    }
-    return Functions.create_wagon(icw, entity, areas)
+    return Functions.create_wagon(icw, entity, true)
 end
 
 Event.on_init(on_init)

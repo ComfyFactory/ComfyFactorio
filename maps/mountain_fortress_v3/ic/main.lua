@@ -113,7 +113,7 @@ local function on_player_respawned(event)
     Functions.on_player_respawned(player)
 end
 
-local function nth_30_tick()
+local function transfer_items()
     Functions.item_transfer()
 end
 
@@ -251,7 +251,7 @@ end
 local changed_surface = Minimap.changed_surface
 
 Event.on_init(on_init)
-Event.on_nth_tick(30, nth_30_tick)
+Event.on_nth_tick(Functions.transfer_interval, transfer_items)
 Event.on_nth_tick(240, nth_240_tick)
 Event.on_nth_tick(400, nth_400_tick)
 Event.add(defines.events.on_gui_opened, on_gui_opened)

@@ -9,6 +9,7 @@ local WD = require 'modules.wave_defense.table'
 local mvp_dataset = 'scenario_settings'
 local mvp_key = 'mtn_v3_mvps'
 local mvp_key_dev = 'mtn_v3_mvps_dev'
+local max_rounds = 100
 local set_data = Server.set_data
 local try_get_data = Server.try_get_data
 
@@ -42,12 +43,13 @@ function Public.get_mvp_history()
     if not secs then
         return
     end
-    local server_name_matches = Server.check_server_name(Public.discord_name)
-    if server_name_matches then
-        try_get_data(mvp_dataset, mvp_key, get_history)
-    else
-        try_get_data(mvp_dataset, mvp_key_dev, get_history)
+
+    local server_name = Server.check_server_name(Public.discord_name)
+    local key = mvp_key_dev
+    if server_name then
+        key = mvp_key
     end
+    try_get_data(mvp_dataset, key, get_history)
 end
 
 function Public.save_mvp_round(mvp)
@@ -82,23 +84,28 @@ function Public.save_mvp_round(mvp)
         miner = mvp.mined_entities
     }
 
-    local server_name_matches = Server.check_server_name(Public.discord_name)
-    if server_name_matches then
-        set_data(mvp_dataset, mvp_key, this.history)
-        Server.output_script_data('MVP round written to dataset ' .. mvp_dataset .. ' / ' .. mvp_key)
-    else
-        set_data(mvp_dataset, mvp_key_dev, this.history)
-        Server.output_script_data('MVP round written to dataset ' .. mvp_dataset .. ' / ' .. mvp_key_dev)
+    while #this.history > max_rounds do
+        table.remove(this.history, 1)
     end
+
+    local server_name = Server.check_server_name(Public.discord_name)
+    local key = mvp_key_dev
+    if server_name then
+        key = mvp_key
+    end
+    set_data(mvp_dataset, key, this.history)
+    Server.output_script_data('MVP round written to dataset ' .. mvp_dataset .. ' / ' .. key)
 end
 
 Server.on_data_set_changed(
     mvp_dataset,
     function (data)
-        if data.key ~= mvp_key and data.key ~= mvp_key_dev then
-            return
+        local server_name = Server.check_server_name(Public.discord_name)
+        local key = mvp_key_dev
+        if server_name then
+            key = mvp_key
         end
-        if data.value and type(data.value) == 'table' then
+        if data.key == key and type(data.value) == 'table' then
             this.history = data.value
         end
     end

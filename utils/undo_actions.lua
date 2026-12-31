@@ -28,15 +28,6 @@ local make_entity_destructible_token =
         end
     )
 
-local converted_entities =
-{
-    ['legacy-straight-rail'] = 'rail',
-    ['legacy-curved-rail'] = 'rail',
-    ['half-diagonal-rail'] = 'rail',
-    ['straight-rail'] = 'rail',
-    ['curved-rail'] = 'rail'
-}
-
 local ignored_entity_types =
 {
     ['simple-entity'] = true,
@@ -92,11 +83,9 @@ local function do_action_poll(player)
         return
     end
     local unique_id = player.name .. "_undo_poll"
-    for _, poll_action in pairs(undo_polls) do
-        if poll_action and poll_action.unique_id == unique_id then
-            Server.output_script_data(module_name .. "Undo poll already exists for " .. player.name .. ".")
-            return
-        end
+    if undo_polls[unique_id] then
+        Server.output_script_data(module_name .. "Undo poll already exists for " .. player.name .. ".")
+        return
     end
     Server.output_script_data(
         module_name .. "Doing action poll for " .. player.name .. " with " .. undo_count .. " restorable removed entities.")
@@ -120,7 +109,7 @@ local function do_action_poll(player)
             }
         })
     Server.output_script_data(module_name .. "Poll created for " .. player.name .. " with id " .. unique_id)
-    undo_polls[# undo_polls + 1] =
+    undo_polls[unique_id] =
     {
         unique_id = unique_id,
         player_index = player.index,
@@ -213,6 +202,7 @@ local function check_undo_redo_stack(player)
     local restored_entities = 0
     local skipped_actions = 0
     local skipped_existing = 0
+    local skipped_blocked = 0
     local failed_entities = 0
     for i = 1, undo_item_count do
         local actions = undo_redo_stack.get_undo_item(i)
@@ -256,7 +246,15 @@ local function check_undo_redo_stack(player)
                     skipped_existing = skipped_existing + 1
                     goto continue_action
                 end
+                if not surface.can_place_entity({ name = target.name, position = target.position, direction = target.direction, force = player.force, build_check_type = defines.build_check_type.manual })
+                    and not surface.can_place_entity({ name = target.name, position = target.position, direction = target.direction, force = player.force, build_check_type = defines.build_check_type.blueprint_ghost }) then
+                    Server.output_script_data(
+                        module_name .. "Position is blocked for " .. target.name .. " at [gps=" .. target.position.x .. "," .. target.position.y .. "," .. surface.name .. "]. Skipping.")
+                    skipped_blocked = skipped_blocked + 1
+                    goto continue_action
+                end
                 target.force = player.force
+                target.move_stuck_players = true
                 local entity = surface.create_entity(target)
                 if not entity or not entity.valid then
                     Server.output_script_data(
@@ -265,13 +263,15 @@ local function check_undo_redo_stack(player)
                     goto continue_action
                 end
                 restored_entities = restored_entities + 1
-                local item_name = converted_entities[target.name] or (string.find(target.name, "curved") and "rail") or target.name
-                player.remove_item(
-                    {
-                        name = item_name,
-                        quality = target.quality,
-                        count = 999
-                    })
+                local items_to_place = prototype.items_to_place_this
+                if items_to_place and items_to_place[1] then
+                    player.remove_item(
+                        {
+                            name = items_to_place[1].name,
+                            quality = target.quality,
+                            count = items_to_place[1].count
+                        })
+                end
                 if action.insert_plan and next(action.insert_plan) then
                     restore_insert_plan(player, entity, action.insert_plan)
                 end
@@ -279,7 +279,7 @@ local function check_undo_redo_stack(player)
             end
         end
     end
-    Server.output_script_data(module_name .. "Restore finished for " .. player.name .. ". Restored: " .. restored_entities .. ", skipped non-restorable/invalid: " .. skipped_actions .. ", skipped existing: " .. skipped_existing .. ", failed: " .. failed_entities)
+    Server.output_script_data(module_name .. "Restore finished for " .. player.name .. ". Restored: " .. restored_entities .. ", skipped non-restorable/invalid: " .. skipped_actions .. ", skipped existing: " .. skipped_existing .. ", skipped blocked: " .. skipped_blocked .. ", failed: " .. failed_entities)
     game.print(module_name .. "Restored " .. restored_entities .. " entities for " .. player.name .. ".")
     while undo_redo_stack.get_undo_item_count() > 0 do
         undo_redo_stack.remove_undo_item(1)
@@ -288,78 +288,72 @@ end
 
 Event.add(
     ServerCommands.events.on_poll_complete, function (event)
-        if not event.winning_answer or not event.winning_answer.text then
-            return
-        end
         local custom_data = event.custom_data
-        if not custom_data then
-            Server.output_script_data(module_name .. "Custom data is not set. Not checking undo redo stack.")
+        if not custom_data or not custom_data.unique_id then
             return
         end
-        local player_name = custom_data.player_name
-        if not player_name then
+        local poll_action = undo_polls[custom_data.unique_id]
+        if not poll_action then
+            return
+        end
+        undo_polls[custom_data.unique_id] = nil
+        local player_name = poll_action.player_name
+        Server.output_script_data(module_name .. "Poll removed from undo polls for " .. player_name)
+        if not event.winning_answer or not event.winning_answer.text then
+            Server.output_script_data(module_name .. "Poll for " .. player_name .. " ended without a result. Not checking undo redo stack.")
             return
         end
         Server.output_script_data(
             module_name .. "Poll complete for " .. player_name .. " with winning answer " .. event.winning_answer.text)
-        if not undo_polls or not next(undo_polls) then
-            Server.output_script_data(module_name .. "No undo polls found. Not checking undo redo stack.")
+        local surface = game.get_surface(poll_action.surface_index)
+        if not surface or not surface.valid then
+            Server.output_script_data(module_name .. "Surface is not valid. Not checking undo redo stack.")
             return
         end
-        for i = 1, # undo_polls do
-            local poll_action = undo_polls[i]
-            if poll_action and poll_action.unique_id == custom_data.unique_id then
-                local surface = game.get_surface(poll_action.surface_index)
-                if not surface or not surface.valid then
-                    Server.output_script_data(module_name .. "Surface is not valid. Not checking undo redo stack.")
-                    undo_polls[i] = nil
-                    return
-                end
-                local player = game.get_player(player_name)
-                if not player or not player.valid then
-                    Server.output_script_data(module_name .. "Player is not valid. Not checking undo redo stack.")
-                    undo_polls[i] = nil
-                    return
-                end
-                if string.find(event.winning_answer.text, "Yes", 1, true) then
-                    check_undo_redo_stack(player)
-                    Server.output_script_data(module_name .. "Undo redo stack checked for " .. player_name)
-                else
-                    Server.output_script_data(
-                        module_name .. "Not restoring entities. Adding all items to a chest near spawn.")
-                    local spawn_position = game.forces.player.get_spawn_position(surface)
-                    local non_colliding_position = surface.find_non_colliding_position("blue-chest", spawn_position, 10, 5)
-                    local e = surface.create_entity(
-                        {
-                            name = "blue-chest",
-                            position = non_colliding_position or spawn_position,
-                            force = "player"
-                        })
-                    if e and e.valid then
-                        Task.set_timeout_in_ticks(1000, make_entity_destructible_token,
-                            {
-                                entity = e
-                            })
-                        e.set_inventory_size_override(defines.inventory.chest, 1000)
-                        game.print(module_name .. "All items have been transferred to a chest near spawn. Located here: [gps=" .. e.position.x .. "," .. e.position.y .. "," .. e.surface.name .. "]")
-                        game.print(module_name .. "Located here: [gps=" .. e.position.x .. "," .. e.position.y .. "," .. e.surface.name .. "]")
-                        local main_inventory = player.get_main_inventory()
-                        if main_inventory and main_inventory.valid then
-                            for _, item in pairs(main_inventory.get_contents()) do
-                                e.insert(
-                                    {
-                                        name = item.name,
-                                        quality = item.quality,
-                                        count = item.count
-                                    })
+        local player = game.get_player(player_name)
+        if not player or not player.valid then
+            Server.output_script_data(module_name .. "Player is not valid. Not checking undo redo stack.")
+            return
+        end
+        if string.find(event.winning_answer.text, "Yes", 1, true) then
+            check_undo_redo_stack(player)
+            Server.output_script_data(module_name .. "Undo redo stack checked for " .. player_name)
+        else
+            Server.output_script_data(
+                module_name .. "Not restoring entities. Adding all items to a chest near spawn.")
+            local spawn_position = game.forces.player.get_spawn_position(surface)
+            local non_colliding_position = surface.find_non_colliding_position("blue-chest", spawn_position, 10, 5)
+            local e = surface.create_entity(
+                {
+                    name = "blue-chest",
+                    position = non_colliding_position or spawn_position,
+                    force = "player"
+                })
+            if e and e.valid then
+                Task.set_timeout_in_ticks(1000, make_entity_destructible_token,
+                    {
+                        entity = e
+                    })
+                e.set_inventory_size_override(defines.inventory.chest, 1000)
+                game.print(module_name .. "All items have been transferred to a chest near spawn. Located here: [gps=" .. e.position.x .. "," .. e.position.y .. "," .. e.surface.name .. "]")
+                game.print(module_name .. "Located here: [gps=" .. e.position.x .. "," .. e.position.y .. "," .. e.surface.name .. "]")
+                for i = 1, player.get_max_inventory_index() do
+                    local inventory = player.get_inventory(i)
+                    if inventory and inventory.valid then
+                        for slot = 1, # inventory do
+                            local stack = inventory[slot]
+                            if stack.valid_for_read then
+                                e.insert(stack)
                             end
                         end
-                        player.clear_items_inside()
                     end
                 end
-                Server.output_script_data(module_name .. "Poll removed from undo polls for " .. player_name)
-                undo_polls[i] = nil
-                break
+                local cursor_stack = player.cursor_stack
+                if cursor_stack and cursor_stack.valid_for_read then
+                    e.insert(cursor_stack)
+                    cursor_stack.clear()
+                end
+                player.clear_items_inside()
             end
         end
     end

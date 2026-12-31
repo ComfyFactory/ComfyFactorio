@@ -19,6 +19,7 @@ local gather_time_token =
                 stateful.collection.gather_time = 0
                 stateful.collection.survive_for = 0
                 stateful.collection.survive_for_timer = 0
+                stateful.collection.game_won = true
             else
                 stateful.collection.gather_time_timer = 0
             end

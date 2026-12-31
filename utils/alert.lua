@@ -385,7 +385,7 @@ function Public.alert_all_players_location(player, message, color, duration, cat
                     style = 'slot_button'
                 }
 
-            Gui.set_data(sprite, player.position)
+            Gui.set_data(sprite, { position = player.position })
 
             local label =
                 container.add
@@ -519,6 +519,7 @@ Event.add(
 )
 
 Commands.new('notify_all_players', 'Usable only for admins - sends an alert message to all players!')
+    :require_admin()
     :add_parameter('message', false, 'string')
     :callback(
         function (player, message)
@@ -529,6 +530,7 @@ Commands.new('notify_all_players', 'Usable only for admins - sends an alert mess
     )
 
 Commands.new('notify_player', 'Usable only for admins - sends an alert message to a player!')
+    :require_admin()
     :add_parameter('player', false, 'player-online')
     :add_parameter('message', false, 'string')
     :callback(

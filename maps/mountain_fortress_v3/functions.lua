@@ -37,8 +37,11 @@ local tile_damage = 50
 local notice_frame_name = Gui.uid_name()
 local close_notice_frame_name = Gui.uid_name()
 
+local spectator_tag = '[img=utility/create_ghost_on_entity_death_modifier_icon]'
+
 local this =
 {
+    spectator_tags = {},
     power_sources = { index = 1 },
     refill_turrets = { index = 1 },
     magic_crafters = { index = 1 },
@@ -648,11 +651,40 @@ local function do_clear_rocks_slowly()
         return
     end
 
-    for _ = 1, 300 do
+    local batch_size = 300
+    local collection = Public.get_stateful('collection')
+    local deadline = collection and collection.gather_time_timer
+    if deadline then
+        local ticks_left = Math.max(35, deadline - 600 - game.tick)
+        batch_size = Math.clamp(Math.ceil(#rocks_to_remove * 35 / ticks_left), 300, 5000)
+    end
+
+    local chunks = {}
+    for _ = 1, Math.min(#rocks_to_remove, batch_size) do
         local entity = table.remove(rocks_to_remove, #rocks_to_remove)
 
         if entity and entity.valid then
+            local position = entity.position
+            for x = Math.floor((position.x - 2) / 32), Math.floor((position.x + 2) / 32) do
+                for y = Math.floor((position.y - 2) / 32), Math.floor((position.y + 2) / 32) do
+                    chunks[x .. ':' .. y] = { x = x, y = y }
+                end
+            end
             entity.destroy()
+        end
+    end
+
+    local active_surface_index = Public.get('active_surface_index')
+    local surface = game.get_surface(active_surface_index)
+    if not (surface and surface.valid) then
+        return
+    end
+
+    local force = game.forces.player
+    for _, chunk in pairs(chunks) do
+        if force.is_chunk_charted(surface, chunk) then
+            local x, y = chunk.x * 32, chunk.y * 32
+            force.chart(surface, { { x, y }, { x + 1, y + 1 } })
         end
     end
 end
@@ -817,7 +849,7 @@ end
 
 
 local function fill_raffles(level)
-    level = Math.max(level, 0)
+    level = Math.max(level, 2)
     local raffles =
     {
         biter_raffle = {},
@@ -1009,6 +1041,8 @@ local set_worm_raffle_token =
         WD.set('worm_raffle', worm_raffle)
     end)
 
+local artillery_outpost_radius = 32
+
 local function do_artillery_turrets_targets()
     local art_table = this.art_table
     local index = art_table.index
@@ -1144,7 +1178,7 @@ Public.disable_minable_and_ICW_callback =
                 local wagons_in_the_wild = Public.get('wagons_in_the_wild')
                 entity.minable_flag = false
                 entity.destructible = false
-                ICW.register_wagon(entity)
+                ICW.register_wagon(entity, true)
 
                 wagons_in_the_wild[entity.unit_number] = entity
             end
@@ -1209,17 +1243,25 @@ Public.refill_artillery_turret_callback =
         function (turret, data)
             local refill_turrets = this.refill_turrets
             local art_table = this.art_table
-            local index = art_table.index
 
             turret.disabled_by_script = true
             turret.direction = 3
 
             refill_turrets[#refill_turrets + 1] = { turret = turret, data = data.callback_data }
 
-            local artillery_data = art_table[index]
-            if not artillery_data then
-                artillery_data = {}
+            local artillery_data
+            for _, outpost in ipairs(art_table) do
+                for _, other in pairs(outpost.artillery_turrets) do
+                    if other.valid and other.surface == turret.surface and math2d.position.distance(other.position, turret.position) <= artillery_outpost_radius then
+                        artillery_data = outpost
+                        break
+                    end
+                end
+                if artillery_data then
+                    break
+                end
             end
+            artillery_data = artillery_data or {}
 
             local artillery_turrets = artillery_data.artillery_turrets
             if not artillery_turrets then
@@ -1598,19 +1640,21 @@ local function on_player_cursor_stack_changed(event)
     end
 
     if string.find(item.name, 'tnt') then
-        -- if final battle, clear stack and print a message
+        local message
         if Public.get('final_battle') then
-            player.print({ 'mtn_v3_map.tnt_cannot_be_used_during_the_final_battle' }, { color = Color.warning })
-            player.insert(item)
-            player.cursor_stack.clear()
-            return
+            message = { 'mtn_v3_map.tnt_cannot_be_used_during_the_final_battle' }
+        elseif Orient.is_interior(player.physical_position) then
+            message = { 'mtn_v3_map.tnt_cannot_be_used_when_inside_the_locomotive' }
         end
 
-        -- if inside the locomotive, insert the stack back to the player inventory
-        if Orient.is_interior(player.physical_position) then
-            player.print({ 'mtn_v3_map.tnt_cannot_be_used_when_inside_the_locomotive' }, { color = Color.warning })
-            player.insert(item)
-            player.cursor_stack.clear()
+        if message then
+            player.print(message, { color = Color.warning })
+            local stack = { name = item.name, count = item.count, quality = item.quality.name }
+            item.clear()
+            stack.count = stack.count - player.insert(stack)
+            if stack.count > 0 then
+                player.physical_surface.spill_item_stack({ position = player.physical_position, stack = stack })
+            end
             return
         end
     end
@@ -2384,6 +2428,21 @@ function Public.find_rocks_and_slowly_remove()
     end
 end
 
+function Public.are_rocks_cleared(collection)
+    local rocks_to_remove = Public.get('rocks_to_remove')
+    if rocks_to_remove and next(rocks_to_remove) then
+        return false
+    end
+    if collection.clear_rocks then
+        return true
+    end
+
+    collection.clear_rocks = true
+    Public.find_rocks_and_slowly_remove()
+    rocks_to_remove = Public.get('rocks_to_remove')
+    return not rocks_to_remove or not next(rocks_to_remove)
+end
+
 function Public.find_void_tiles_and_replace()
     local active_surface_index = Public.get('active_surface_index')
     local surface = game.get_surface(active_surface_index)
@@ -2607,11 +2666,6 @@ local function apply_mining_bonus(context)
         Public.set('disable_mining_boost', true)
         Public.set('previous_mining_bonus', 0)
         return
-    end
-
-    local buffs_collected = Public.get_stateful('buffs_collected')
-    if buffs_collected and buffs_collected.manual_mining_speed_modifier then
-        mining_bonus = mining_bonus + buffs_collected.manual_mining_speed_modifier.count
     end
 
     if context.player_count <= 10 then
@@ -3376,7 +3430,7 @@ function Public.on_player_changed_position(event)
         return
     end
 
-    if player.controller_type == defines.controllers.spectator then
+    if player.controller_type == defines.controllers.spectator or player.controller_type == defines.controllers.cutscene then
         return
     end
     local starting_planet = Public.get_planet()
@@ -3472,7 +3526,8 @@ function Public.disable_tech()
     force.technologies['artillery-shell-range-1'].researched = false
     force.technologies['artillery-shell-speed-1'].enabled = false
     force.technologies['artillery-shell-speed-1'].researched = false
-    if Public.get('spaces_age') then
+    local space_age = Public.get('space_age')
+    if space_age then
         force.technologies['artillery-shell-damage-1'].enabled = false
         force.technologies['artillery-shell-damage-1'].researched = false
         force.technologies['elevated-rail'].enabled = false
@@ -3522,7 +3577,7 @@ function Public.on_research_finished(event)
 
 
 
-    if script.active_mods.quality then
+    if script.active_mods.quality and force.name == 'player' then
         local quality_list = Public.get('quality_list')
         if research.name == 'quality-module' then
             bonus_drill.technologies['quality-module'].researched = true
@@ -3542,8 +3597,17 @@ function Public.on_research_finished(event)
         end
     end
 
-    research.force.character_inventory_slots_bonus = (player.mining_drill_productivity_bonus * 50) + (Public.get('toolbelt_researched_count') or 0)
-    if bonus_drill then
+    local slots_bonus = 0
+    for _, key in pairs({ 'buffs_collected', 'permanent_buffs_collected' }) do
+        local collected = Public.get_stateful(key)
+        if collected and collected.character_inventory_slots_bonus then
+            slots_bonus = slots_bonus + collected.character_inventory_slots_bonus.count
+        end
+    end
+
+    local toolbelt_researched_count = Public.get('toolbelt_researched_count') or 0
+    research.force.character_inventory_slots_bonus = (player.mining_drill_productivity_bonus * 50) + toolbelt_researched_count + slots_bonus
+    if bonus_drill and force ~= bonus_drill then
         bonus_drill.mining_drill_productivity_bonus = bonus_drill.mining_drill_productivity_bonus + 0.03
         if bonus_drill.mining_drill_productivity_bonus >= 3 then
             bonus_drill.mining_drill_productivity_bonus = 3
@@ -3566,7 +3630,7 @@ function Public.on_research_finished(event)
         return
     end
     local flamethrower_damage = Public.get('flamethrower_damage')
-    flamethrower_damage[force_name] = -0.85
+    flamethrower_damage[force_name] = flamethrower_damage[force_name] or -0.85
     if research.name == 'military' then
         game.forces[force_name].set_turret_attack_modifier('flamethrower-turret', flamethrower_damage[force_name])
         game.forces[force_name].set_ammo_damage_modifier('flamethrower', flamethrower_damage[force_name])
@@ -3632,7 +3696,7 @@ function Public.set_player_to_god(player)
         }
     )
 
-    player.tag = ''
+    Public.clear_spec_tag(player)
 
     game.print({ 'mtn_v3_map.is_no_longer_spectating', player.name })
     Server.to_discord_bold(table.concat { '*** ', '[Spectate] ' .. player.name .. ' is no longer spectating!', ' ***' })
@@ -3672,7 +3736,10 @@ function Public.set_player_to_spectator(player)
         spectate_group.add_player(player)
     end
 
-    player.tag = '[img=utility/create_ghost_on_entity_death_modifier_icon]'
+    if player.tag ~= spectator_tag then
+        this.spectator_tags[player.name] = player.tag
+    end
+    player.tag = spectator_tag
     player.set_controller({ type = defines.controllers.spectator })
     game.print({ 'mtn_v3_map.is_now_spectating', player.name })
     Server.to_discord_bold(table.concat { '*** ', '[Spectate] ' .. player.name .. ' is now spectating.', ' ***' })
@@ -3713,9 +3780,10 @@ function Public.show_all_gui(player)
 end
 
 function Public.clear_spec_tag(player)
-    if player.tag == '[Spectator]' then
-        player.tag = ''
+    if player.tag == spectator_tag then
+        player.tag = this.spectator_tags[player.name] or ''
     end
+    this.spectator_tags[player.name] = nil
 end
 
 function Public.equip_players(player, starting_items, recreate)

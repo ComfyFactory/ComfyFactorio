@@ -178,15 +178,14 @@ f.draw_noise_tile_circle = function(position, name, surface, radius)
     if not radius then
         return
     end
-    local noise_seed_add = 25000
+    local seed_1 = game.surfaces[1].map_gen_settings.seed
+    local seed_2 = seed_1 + 25000
     local tiles = {}
     for y = radius * -2, radius * 2, 1 do
         for x = radius * -2, radius * 2, 1 do
             local pos = {x = x + position.x, y = y + position.y}
-            local seed = game.surfaces[1].map_gen_settings.seed
-            local noise_1 = simplex_noise(pos.x * 0.05, pos.y * 0.05, seed)
-            seed = seed + noise_seed_add
-            local noise_2 = simplex_noise(pos.x * 0.1, pos.y * 0.1, seed)
+            local noise_1 = simplex_noise(pos.x * 0.05, pos.y * 0.05, seed_1)
+            local noise_2 = simplex_noise(pos.x * 0.1, pos.y * 0.1, seed_2)
             local noise = noise_1 + noise_2 * 0.5
             local distance_to_center = math.sqrt(x ^ 2 + y ^ 2)
             if distance_to_center + noise * radius * 0.3 < radius then

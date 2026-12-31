@@ -604,6 +604,10 @@ function Public.has_collapse_started()
     return this.start_now
 end
 
+function Public.is_collapsing()
+    return this.start_now == true and not this.disabled
+end
+
 function Public.has_reverse_collapse_started()
     return this.reverse_start_now
 end

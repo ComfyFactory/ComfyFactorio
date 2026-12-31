@@ -32,6 +32,7 @@ local player_poll_index = {}
 local player_create_poll_data = {}
 local settings =
 {
+    enabled = true,
     allow_non_trusted_to_vote = false,
     allow_non_trusted_to_create = false,
 }
@@ -132,20 +133,20 @@ Config.register_scenario_module(
                 function (_, event)
                     if event.element.switch_state == 'left' then
                         settings.allow_non_trusted_to_create = true
-                        Config.get_actor(event, '[Poll create]', 'has disabled non-trusted people to do polls.')
+                        Config.get_actor(event, '[Poll create]', 'has allowed non-trusted people to do polls.')
                     else
                         settings.allow_non_trusted_to_create = false
-                        Config.get_actor(event, '[Poll create]', 'has allowed non-trusted people to do polls.')
+                        Config.get_actor(event, '[Poll create]', 'has disabled non-trusted people to do polls.')
                     end
                 end),
             ['poll_trusted_vote_toggle'] = Config.register_token(
                 function (_, event)
                     if event.element.switch_state == 'left' then
                         settings.allow_non_trusted_to_vote = true
-                        Config.get_actor(event, '[Poll vote]', 'has disabled non-trusted people to vote on polls.')
+                        Config.get_actor(event, '[Poll vote]', 'has allowed non-trusted people to vote on polls.')
                     else
                         settings.allow_non_trusted_to_vote = false
-                        Config.get_actor(event, '[Poll vote]', 'has allowed non-trusted people to vote on polls.')
+                        Config.get_actor(event, '[Poll vote]', 'has disabled non-trusted people to vote on polls.')
                     end
                 end)
         }
@@ -881,6 +882,10 @@ local function vote(event)
 end
 
 local function player_joined(event)
+    if settings.enabled == false then
+        return
+    end
+
     local player = game.get_player(event.player_index)
     if not player or not player.valid then
         return
@@ -1455,6 +1460,10 @@ function Public.reset()
             remove_main_frame(main_frame, p.gui.left, p)
         end
     end
+end
+
+function Public.set_enabled(value)
+    settings.enabled = value or false
 end
 
 function Public.get_no_notify_players()

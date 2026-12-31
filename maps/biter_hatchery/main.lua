@@ -18,6 +18,7 @@ local Unit_health_booster = require 'modules.biter_health_booster'
 local Map = require 'modules.map_info'
 local Global = require 'utils.global'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 
 local math_random = math.random
 
@@ -437,7 +438,7 @@ local function game_in_progress()
         end
     end
     if storage.game_reset_tick then
-        if storage.game_reset_tick < game_tick then
+        if storage.game_reset_tick < game_tick and not ScenarioRegistry.return_to_lobby() then
             storage.game_reset_tick = nil
             hatchery.gamestate = 'init'
         end
@@ -545,6 +546,8 @@ local function on_init()
     Team.create_forces()
     Team.reset_forces()
 end
+
+ScenarioRegistry.set_scenario('Biter_Hatchery')
 
 Event.on_init(on_init)
 Event.add(defines.events.on_tick, on_tick)

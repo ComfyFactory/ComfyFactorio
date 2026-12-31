@@ -34,6 +34,7 @@ local pokemessages = Vars.pokemessages
 local get_formatted_playtime = Utils.get_formatted_playtime
 local get_comparator = Vars.get_comparator
 local tag = 'Players'
+local get_title
 
 local this =
 {
@@ -109,6 +110,14 @@ local header_modifier =
     end,
     ['rpg_desc'] = function (tbl)
         local setting = get_header(tbl, 'rpg')
+        setting.name = setting.name .. '[color=yellow]' .. symbol_desc .. '[/color]'
+    end,
+    ['title_asc'] = function (tbl)
+        local setting = get_header(tbl, 'title')
+        setting.name = setting.name .. '[color=yellow]' .. symbol_asc .. '[/color]'
+    end,
+    ['title_desc'] = function (tbl)
+        local setting = get_header(tbl, 'title')
         setting.name = setting.name .. '[color=yellow]' .. symbol_desc .. '[/color]'
     end,
     ['coins_asc'] = function (tbl)
@@ -201,6 +210,10 @@ local function get_sorted_list(sort_by, show_all_players)
                 player_data.rpg_level = char
             end
 
+            if get_title then
+                player_data.title, player_data.title_rank = get_title(player.name)
+            end
+
             player_data.total_played_time = get_formatted_playtime(t)
             player_data.total_played_ticks = t
 
@@ -279,6 +292,7 @@ local function player_list_show(data)
                 show_roles_in_list = this.show_roles_in_list,
                 locate_player_frame_name = locate_player_frame_name,
                 rpg_enabled = this.rpg_enabled,
+                titles_enabled = get_title ~= nil,
                 poke_player_frame_name = poke_player_frame_name,
                 content_width = available_width,
                 wide = available_width >= 730
@@ -482,6 +496,15 @@ end
 function Public.rpg_enabled(value)
     this.rpg_enabled = value or false
     return this.rpg_enabled
+end
+
+--- Shows a title column. The function gets a player name and returns the title and its rank.
+---@param func function
+function Public.set_title_func(func)
+    if _LIFECYCLE == 8 then
+        error('Calling PlayerList.set_title_func after on_init() or on_load() has run is a desync risk.', 2)
+    end
+    get_title = func
 end
 
 Gui.add_tab_to_gui({ name = module_name, caption = tag, id = player_list_show_token, admin = false })

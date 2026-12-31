@@ -210,19 +210,20 @@ local function clear_all_frames()
     )
 end
 
-local function refresh_frames()
+local function refresh_frames(open_for_all)
     Core.iter_connected_players(
         function (player)
             local frame = player.gui.left[main_frame_name]
-            if frame and frame.valid then
-                Gui.remove_data_recursively(frame)
-                frame.destroy()
-                main_frame(player)
-            else
+            if open_for_all or (frame and frame.valid) then
                 main_frame(player)
             end
         end
     )
+end
+
+function Public.is_objectives_open(player)
+    local left = player.gui.left
+    return left[main_frame_name] ~= nil or left[boss_frame_name] ~= nil
 end
 
 local warn_player_sound_token =
@@ -432,6 +433,12 @@ local function objective_frames(player, stateful, player_frame, objective, data)
 
     local objective_locale_right_label = right_flow.add({ type = 'label', caption = objective_locale_right, tooltip = tooltip_right })
     data.random_objectives[#data.random_objectives + 1] = { name = objective_name, frame = objective_locale_right_label }
+
+    local definition = Stateful.get_objective_definition(objective_name)
+    if definition and definition.button and not stateful.objectives_completed[objective_name] then
+        local button = player_frame.add({ type = 'button', name = definition.button.name, caption = definition.button.caption, tooltip = definition.button.tooltip })
+        button.style.horizontally_stretchable = true
+    end
 end
 
 local function render_buff_collection(parent_pane, buffs_source, buffs_collected_source)
@@ -476,15 +483,15 @@ local function render_buff_collection(parent_pane, buffs_source, buffs_collected
     end
 
     create_section_header(parent_pane, { 'mtn_v3_round.starting_items' })
-    local starting_grid = parent_pane.add({ type = 'table', column_count = 8 })
+    local starting_grid = parent_pane.add({ type = 'table', column_count = 6 })
     parent_pane.add({ type = 'line' })
 
     create_section_header(parent_pane, { 'mtn_v3_round.force_buffs' })
-    local force_grid = parent_pane.add({ type = 'table', column_count = 2 })
+    local force_grid = parent_pane.add({ type = 'table', column_count = 3 })
     parent_pane.add({ type = 'line' })
 
     create_section_header(parent_pane, { 'mtn_v3_round.custom_buffs' })
-    local custom_grid = parent_pane.add({ type = 'table', column_count = 2 })
+    local custom_grid = parent_pane.add({ type = 'table', column_count = 3 })
 
     if not (buffs_source and next(buffs_source) and buffs_collected_source and next(buffs_collected_source)) then
         return
@@ -533,7 +540,7 @@ local function buff_window(player)
     local stateful = Public.get_stateful()
 
     local inside_table_style = inside_table.style
-    inside_table_style.width = 530
+    inside_table_style.minimal_width = 530
 
     local info_text = inside_table.add({ type = 'label', caption = { 'mtn_v3_round.round_buffs_description' } })
     local info_text_style = info_text.style
@@ -544,9 +551,8 @@ local function buff_window(player)
     info_text_style.vertical_align = 'bottom'
     info_text_style.font_color = { 0.55, 0.55, 0.99 }
 
-    local buff_pane = inside_table.add({ type = 'scroll-pane' })
+    local buff_pane = inside_table.add({ type = 'flow', direction = 'vertical' })
     local ns = buff_pane.style
-    ns.vertically_squashable = true
     ns.bottom_padding = 5
     ns.left_padding = 5
     ns.right_padding = 5
@@ -569,7 +575,7 @@ local function permanent_buff_window(player)
     local stateful = Public.get_stateful()
 
     local inside_table_style = inside_table.style
-    inside_table_style.width = 530
+    inside_table_style.minimal_width = 530
 
     local info_text = inside_table.add({ type = 'label', caption = { 'mtn_v3_round.season_buffs_description' } })
     local info_text_style = info_text.style
@@ -589,9 +595,8 @@ local function permanent_buff_window(player)
     info_extra_text_style.vertical_align = 'bottom'
     info_extra_text_style.font_color = { 0.55, 0.55, 0.99 }
 
-    local buff_pane = inside_table.add({ type = 'scroll-pane' })
+    local buff_pane = inside_table.add({ type = 'flow', direction = 'vertical' })
     local ns = buff_pane.style
-    ns.vertically_squashable = true
     ns.bottom_padding = 5
     ns.left_padding = 5
     ns.right_padding = 5
@@ -698,18 +703,11 @@ local function boss_frame(player, alert)
             survive_for_right_flow.style.horizontal_align = 'right'
             survive_for_right_flow.style.horizontally_stretchable = true
 
-            local survive_for_timer = Math.floor(collection.survive_for / 60 / 60) .. 'm'
-
-            if collection.survive_for / 60 / 60 <= 1 then
-                survive_for_timer = Math.floor(collection.survive_for / 60) .. 's'
-            end
-
-            if collection.survive_for <= 0 then
-                data.survive_for = survive_for_right_flow.add({ type = 'label', caption = { 'stateful.won' } })
-            else
-                data.survive_for = survive_for_right_flow.add({ type = 'label', caption = survive_for_timer })
-            end
+            data.survive_for = survive_for_right_flow.add({ type = 'label', caption = Public.final_battle_time_caption(collection) })
         end
+
+        Public.final_battle_frame(frame, data)
+
         -- new frame
         local biter_sprites_tbl = objective_tbl.add({ type = 'flow' })
         biter_sprites_tbl.style.horizontal_align = 'left'
@@ -754,15 +752,8 @@ main_frame = function (player)
     breached_wall = breached_wall - 1
 
     local frame = player.gui.left.add { type = 'frame', name = main_frame_name, caption = { 'stateful.win_conditions' }, direction = 'vertical', tooltip = { 'stateful.win_conditions_tooltip' } }
-    local top_offset = Gui.get_mod_gui_top_frame() and 67 or 45
-    local viewport_height = player.display_resolution.height / player.display_scale
-    frame.style.maximal_height = Math.min(700, Math.max(100, viewport_height - top_offset - 32))
     frame.style.minimal_width = 200
     frame.style.maximal_width = 400
-    local outer_frame = frame
-    frame = outer_frame.add { type = 'scroll-pane', direction = 'vertical', horizontal_scroll_policy = 'never', vertical_scroll_policy = 'auto' }
-    frame.style.vertically_squashable = true
-    frame.style.horizontally_stretchable = true
     local season_tbl = frame.add { type = 'table', column_count = 2 }
     season_tbl.style.horizontally_stretchable = true
 
@@ -865,6 +856,73 @@ main_frame = function (player)
 
     spacer(frame)
 
+    if not stateful.zone1_all_done then
+        local zone1_tbl = frame.add { type = 'table', column_count = 2 }
+        zone1_tbl.style.horizontally_stretchable = true
+        local zone1_left = zone1_tbl.add({ type = 'flow' })
+        zone1_left.style.horizontal_align = 'left'
+        zone1_left.style.horizontally_stretchable = true
+        zone1_left.add({ type = 'label', caption = { 'stateful.zone1_steps' }, tooltip = { 'stateful.zone1_steps_tooltip' } })
+        frame.add({ type = 'line', direction = 'vertical' })
+        local zone1_right = zone1_tbl.add({ type = 'flow' })
+        zone1_right.style.horizontal_align = 'right'
+        zone1_right.style.horizontally_stretchable = true
+
+        local upgrades = Public.get('upgrades')
+        local mystical_chest_completed = Public.get('mystical_chest_completed') or 0
+        local zone1_steps =
+        {
+            { name = 'mined', count = stateful.zone1_mined or 0, required = 2000 },
+            { name = 'pickaxe', count = upgrades and upgrades.pickaxe_tier or 1, required = 2 },
+            { name = 'chest', count = Math.min(mystical_chest_completed, 1), required = 1 },
+            { name = 'wave', count = Math.min(WD.get_wave() or 0, 100), required = 100 }
+        }
+        local zone1_done = 0
+        for _, step in ipairs(zone1_steps) do
+            if stateful.zone1_steps and stateful.zone1_steps[step.name] then
+                zone1_done = zone1_done + 1
+            end
+        end
+
+        data.zone1_label = zone1_right.add({ type = 'label', caption = zone1_done .. '/4 [img=utility/not_available]' })
+        spacer(frame)
+
+        for _, step in ipairs(zone1_steps) do
+            local step_tbl = frame.add { type = 'table', column_count = 2 }
+            step_tbl.style.horizontally_stretchable = true
+            local step_left = step_tbl.add({ type = 'flow' })
+            step_left.style.horizontally_stretchable = true
+            step_left.add({ type = 'label', caption = { 'stateful.zone1_' .. step.name } })
+            frame.add({ type = 'line', direction = 'vertical' })
+            local step_right = step_tbl.add({ type = 'flow' })
+            step_right.style.horizontal_align = 'right'
+            step_right.style.horizontally_stretchable = true
+            local caption = step.count .. '/' .. step.required .. ' [img=utility/not_available]'
+            if stateful.zone1_steps and stateful.zone1_steps[step.name] then
+                caption = step.required .. '/' .. step.required .. ' [img=utility/check_mark_green]'
+            end
+            data['zone1_' .. step.name .. '_label'] = step_right.add({ type = 'label', caption = caption })
+        end
+
+        spacer(frame)
+        frame.add({ type = 'line' })
+        spacer(frame)
+    end
+
+    if stateful.last_zone_chapter and stateful.last_zone_chapter > 1 then
+        local chapter_tbl = frame.add { type = 'table', column_count = 2 }
+        chapter_tbl.style.horizontally_stretchable = true
+        local chapter_left = chapter_tbl.add({ type = 'flow' })
+        chapter_left.style.horizontally_stretchable = true
+        chapter_left.add({ type = 'label', caption = { 'stateful.zone_chapter' }, tooltip = { 'stateful.zone_chapter_tooltip' } })
+        frame.add({ type = 'line', direction = 'vertical' })
+        local chapter_right = chapter_tbl.add({ type = 'flow' })
+        chapter_right.style.horizontal_align = 'right'
+        chapter_right.style.horizontally_stretchable = true
+        data.zone_chapter_label = chapter_right.add({ type = 'label', caption = tostring(stateful.last_zone_chapter) })
+        spacer(frame)
+    end
+
     if stateful.objectives_completed.boss_time then
         local gather_objective_tbl = frame.add { type = 'table', column_count = 2 }
         gather_objective_tbl.style.horizontally_stretchable = true
@@ -897,6 +955,8 @@ main_frame = function (player)
         end
 
         data.gather_time_label = warn_timer_flow_right.add({ type = 'label', caption = time_left })
+        Public.ready_frame(frame, data)
+        Public.final_mode_frame(frame, data)
     else
         local objective_tbl = frame.add { type = 'table', column_count = 2 }
         objective_tbl.style.horizontally_stretchable = true
@@ -924,6 +984,9 @@ main_frame = function (player)
             local objective = stateful.selected_objectives[index]
             objective_frames(player, stateful, frame, objective, data)
         end
+
+        Public.objective_vote_frame(frame, data)
+        Public.final_mode_frame(frame, data)
     end
 
 
@@ -934,7 +997,7 @@ main_frame = function (player)
 
     local close = frame.add({ type = 'button', name = close_button, caption = { 'mtn_v3_round.close' } })
     close.style.horizontally_stretchable = true
-    Gui.set_data(outer_frame, data)
+    Gui.set_data(frame, data)
 end
 
 local function update_data()
@@ -949,6 +1012,22 @@ local function update_data()
 
     breached_wall = breached_wall - 1
     local collection = stateful.collection
+
+    local upgrades = Public.get('upgrades')
+    local mystical_chest_completed = Public.get('mystical_chest_completed') or 0
+    local zone1_steps =
+    {
+        { name = 'mined', count = stateful.zone1_mined or 0, required = 2000 },
+        { name = 'pickaxe', count = upgrades and upgrades.pickaxe_tier or 1, required = 2 },
+        { name = 'chest', count = Math.min(mystical_chest_completed, 1), required = 1 },
+        { name = 'wave', count = Math.min(WD.get_wave() or 0, 100), required = 100 }
+    }
+    local zone1_done = 0
+    for _, step in ipairs(zone1_steps) do
+        if stateful.zone1_steps and stateful.zone1_steps[step.name] then
+            zone1_done = zone1_done + 1
+        end
+    end
 
     for i = 1, #players do
         local player = players[i]
@@ -968,6 +1047,27 @@ local function update_data()
             if data.current_streak_label and data.current_streak_label.valid then
                 data.current_streak_label.caption = stateful.current_streak
             end
+            if data.zone1_label and data.zone1_label.valid then
+                if stateful.zone1_all_done then
+                    data.zone1_label.caption = '4/4 [img=utility/check_mark_green]'
+                else
+                    data.zone1_label.caption = zone1_done .. '/4 [img=utility/not_available]'
+                end
+            end
+            for _, step in ipairs(zone1_steps) do
+                local step_label = data['zone1_' .. step.name .. '_label']
+                if step_label and step_label.valid then
+                    if stateful.zone1_steps and stateful.zone1_steps[step.name] then
+                        step_label.caption = step.required .. '/' .. step.required .. ' [img=utility/check_mark_green]'
+                    else
+                        step_label.caption = step.count .. '/' .. step.required .. ' [img=utility/not_available]'
+                    end
+                end
+            end
+            if data.zone_chapter_label and data.zone_chapter_label.valid then
+                data.zone_chapter_label.caption = tostring(stateful.last_zone_chapter or 1)
+            end
+
             if data.randomized_zone_label and data.randomized_zone_label.valid and stateful.objectives.randomized_zone then
                 if breached_wall >= stateful.objectives.randomized_zone then
                     data.randomized_zone_label.caption = breached_wall .. '/' .. stateful.objectives.randomized_zone .. ' [img=utility/check_mark_green]'
@@ -1043,6 +1143,10 @@ local function update_data()
                 end
             end
 
+            Public.update_objective_vote_frame(data)
+            Public.update_ready_frame(data)
+            Public.update_final_mode_frame(data)
+
             if stateful.collection.gather_time and data.gather_time_label and data.gather_time_label.valid then
                 local time_left = { 'mtn_v3_round.minutes', Math.floor(stateful.collection.gather_time / 60 / 60) }
 
@@ -1089,18 +1193,10 @@ local function update_data()
                     alert_players_sound()
                 end
 
-                local survive_for_timer = Math.floor(collection.survive_for / 60 / 60) .. 'm'
-
-                if collection.survive_for / 60 / 60 <= 1 then
-                    survive_for_timer = Math.floor(collection.survive_for / 60) .. 's'
-                end
-
-                if collection.survive_for <= 0 then
-                    data_boss.survive_for.caption = { 'stateful.won' }
-                else
-                    data_boss.survive_for.caption = survive_for_timer
-                end
+                data_boss.survive_for.caption = Public.final_battle_time_caption(collection)
             end
+
+            Public.update_final_battle_frame(data_boss)
         end
     end
 end
@@ -1221,24 +1317,18 @@ local function update_raw()
             collection.gather_time = collection.gather_time
         elseif collection.gather_time and collection.gather_time <= 0 then
             collection.gather_time = 0
-            if not collection.gather_time_done then
+            if not collection.gather_time_done and (collection.game_won or Public.are_rocks_cleared(collection)) then
                 collection.gather_time_done = true
-                if not collection.clear_rocks then
-                    Public.find_rocks_and_slowly_remove()
-                    collection.clear_rocks = true
-                end
                 LinkedChests.clear_linked_frames()
                 stateful.final_battle = true
                 Public.set('final_battle', true)
                 WD.set('final_battle', true)
                 WD.set_es_enabled(false)
-                BiterHealthBooster.set_module_state(false)
                 Public.clear_platforms()
-                collection.survive_for = game.tick + Stateful.scale((5 * 3600), (15 * 3600))
+                collection.survive_for = game.tick + Stateful.scale((10 * 3600), (20 * 3600))
                 collection.survive_for_timer = collection.survive_for
                 WD.disable_spawning_biters(false)
                 Public.allocate()
-                Public.set_final_battle()
                 Server.to_discord_embed('Final battle starts now!')
                 refresh_boss_frame()
             end
@@ -1252,7 +1342,7 @@ local function update_raw()
             refresh_boss_frame()
         end
 
-        if collection.survive_for and collection.survive_for < 0 then
+        if collection.survive_for < 0 or collection.game_won then
             collection.survive_for = 0
             if collection.game_won and not collection.game_won_notified then
                 game.print({ 'mtn_v3_round.game_won' })
@@ -1261,7 +1351,7 @@ local function update_raw()
                 stateful.collection.gather_time_timer = 0
                 collection.survive_for = 0
                 collection.survive_for_timer = 0
-                refresh_frames()
+                refresh_frames(true)
 
                 local random_planet_enabled = Public.get('random_planet_enabled')
 
@@ -1332,12 +1422,12 @@ local function update_raw()
                         end)
                     else
                         local buff = Stateful.save_settings()
+                        Public.set('game_reset_tick', 5400)
                         notify_won_to_discord(buff)
                         local locomotive = Public.get('locomotive')
                         if locomotive and locomotive.valid then
                             locomotive.surface.spill_item_stack({ position = locomotive.position, stack = { name = 'coin', count = 512, quality = 'normal' } })
                         end
-                        Public.set('game_reset_tick', 5400)
                     end
                 end
                 return
@@ -1391,8 +1481,9 @@ local function update_raw()
         WD.nuke_wave_gui()
         WD.set('final_battle', true)
         Public.set('pre_final_battle', true)
+        Public.find_rocks_and_slowly_remove()
 
-        refresh_frames()
+        refresh_frames(true)
     end
 end
 
@@ -1609,9 +1700,172 @@ Gui.on_click(
     end
 )
 
+local function update_round_steps()
+    local game_lost = Public.get('game_lost')
+    local game_won = Public.get('game_won')
+    if game_lost or game_won then
+        return
+    end
+
+    if not Public.is_task_done() then return end
+
+    local stateful = Public.get_stateful()
+    if not stateful or not stateful.objectives then
+        return
+    end
+    local breached_wall = Public.get('breached_wall')
+    if not breached_wall then
+        return
+    end
+
+    if not stateful.zone1_steps then
+        stateful.zone1_steps =
+        {
+            mined = false,
+            pickaxe = false,
+            chest = false,
+            wave = false
+        }
+        stateful.zone1_all_done = false
+        stateful.zone1_mined = 0
+        stateful.wave_200_told = false
+        stateful.objective_steps = {}
+        stateful.last_zone_chapter = breached_wall - 1
+        if stateful.last_zone_chapter < 1 then
+            stateful.last_zone_chapter = 1
+        end
+    end
+
+    local force = game.forces.player
+    local starting_planet = Public.get_planet()
+    local mined = 0
+    if force and starting_planet then
+        for name, entity_count in pairs(force.get_entity_build_count_statistics(starting_planet).output_counts) do
+            if name:find('rock') or name:find('tree') or name:find('scrap') then
+                mined = mined + entity_count
+            end
+        end
+    end
+    stateful.zone1_mined = mined
+
+    local upgrades = Public.get('upgrades')
+    local wave_number = WD.get_wave() or 0
+    local mystical_chest_completed = Public.get('mystical_chest_completed') or 0
+    local zone1_steps =
+    {
+        { name = 'mined', count = mined, required = 2000 },
+        { name = 'pickaxe', count = upgrades and upgrades.pickaxe_tier or 1, required = 2 },
+        { name = 'chest', count = mystical_chest_completed, required = 1 },
+        { name = 'wave', count = wave_number, required = 100 }
+    }
+    for _, step in ipairs(zone1_steps) do
+        if not stateful.zone1_steps[step.name] and step.count >= step.required then
+            stateful.zone1_steps[step.name] = true
+            Public.give_team_coins(800)
+            Alert.alert_all_players(80, { 'mtn_v3_round.zone1_step_' .. step.name, 800 }, nil, nil, nil, 'global')
+            play_achievement_unlocked()
+        end
+    end
+    if not stateful.zone1_all_done and stateful.zone1_steps.mined and stateful.zone1_steps.pickaxe and stateful.zone1_steps.chest and stateful.zone1_steps.wave then
+        stateful.zone1_all_done = true
+        Public.give_team_coins(2000)
+        Alert.alert_all_players(100, { 'mtn_v3_round.zone1_all_done', 2000 }, nil, nil, nil, 'global')
+        Server.to_discord_embed('All zone 1 steps have been completed!')
+        play_achievement_unlocked()
+        refresh_frames()
+    end
+    if not stateful.wave_200_told and wave_number >= 200 then
+        stateful.wave_200_told = true
+        Public.give_team_coins(2500)
+        Alert.alert_all_players(120, { 'mtn_v3_round.wave_200_open', 2500 }, nil, nil, nil, 'global')
+        play_achievement_unlocked()
+    end
+
+    if stateful.selected_objectives and stateful.objectives_completed then
+        if not stateful.objective_steps then
+            stateful.objective_steps = {}
+        end
+
+        local progress_list =
+        {
+            { name = 'randomized_zone', caption = 'objective_zone', actual = breached_wall - 1, expected = stateful.objectives.randomized_zone or 1 }
+        }
+
+        if stateful.objectives.supplies then
+            local supply_done = 0
+            local supply_need = 0
+            for index = 1, #stateful.objectives.supplies do
+                local supplies_data = stateful.objectives.supplies[index]
+                local need = supplies_data.total or supplies_data.count or 0
+                local produced = Stateful.get_item_produced_count(supplies_data.name, supplies_data.quality) or 0
+                supply_done = supply_done + Math.min(produced, need)
+                supply_need = supply_need + need
+            end
+            if supply_need > 0 then
+                progress_list[#progress_list + 1] = { name = 'supplies', caption = 'objective_supplies', actual = supply_done, expected = supply_need }
+            end
+        end
+
+        for objective_index = 1, #stateful.selected_objectives do
+            local objective_name = stateful.selected_objectives[objective_index].name
+            local objective = stateful.objectives[objective_name]
+            if objective and objective_name ~= 'supplies' and objective_name ~= 'randomized_zone' then
+                local actual
+                local expected
+                if objective_name == 'single_item' then
+                    expected = objective.total or objective.count
+                    actual = Stateful.get_item_produced_count(objective.name, objective.quality)
+                elseif objective_name == 'killed_enemies' then
+                    expected = objective
+                    actual = Stateful.get_objective_kill_count()
+                elseif objective_name == 'damage_dealt_type' then
+                    expected = objective.expected
+                    actual = BiterHealthBooster.get_damage_dealt(objective.damage_type)
+                elseif objective_name == 'research_level_selection' then
+                    expected = objective.count
+                    actual = objective.research_count
+                elseif objective_name == 'locomotive_market_coins_spent' then
+                    expected = objective.required
+                    actual = objective.spent
+                elseif objective_name == 'minerals_farmed' then
+                    expected = objective
+                    actual = Stateful.get_objective_minerals_count()
+                elseif objective_name == 'rockets_launched' then
+                    expected = objective
+                    actual = game.forces.player.rockets_launched
+                else
+                    expected = objective.expected
+                    actual = objective.actual
+                end
+                progress_list[#progress_list + 1] = { name = objective_name, caption = 'objective_' .. objective_name, actual = actual or 0, expected = expected or 1 }
+            end
+        end
+
+        for _, objective in ipairs(progress_list) do
+            if not stateful.objectives_completed[objective.name] then
+                local progress = objective.actual / objective.expected
+                local step = 0
+                if progress >= 0.75 then
+                    step = 3
+                elseif progress >= 0.50 then
+                    step = 2
+                elseif progress >= 0.25 then
+                    step = 1
+                end
+                if step > (stateful.objective_steps[objective.name] or 0) then
+                    stateful.objective_steps[objective.name] = step
+                    Public.give_team_coins(400)
+                    Alert.alert_all_players(60, { 'mtn_v3_round.objective_step', { 'mtn_v3_round.' .. objective.caption }, step * 25, 400 }, nil, nil, nil, 'global')
+                end
+            end
+        end
+    end
+end
+
 Event.add(defines.events.on_player_joined_game, on_player_joined_game)
 Event.on_nth_tick(100, update_data)
 Event.on_nth_tick(20, update_raw)
+Event.on_nth_tick(20, update_round_steps)
 
 Public.boss_frame = boss_frame
 Public.clear_all_frames = clear_all_frames

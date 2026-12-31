@@ -12,6 +12,8 @@ local Math = require 'utils.math.math'
 
 local Public = {}
 local main_tile_name = 'black-refined-concrete'
+local build_tile_name = 'refined-concrete'
+local shore_tile_name = 'stone-path'
 
 local is_modded = script.active_mods['MtnFortressAddons'] or false
 
@@ -59,6 +61,9 @@ local valid_quality_combinations =
     ["epic"] = { ["legendary"] = true },
     ["legendary"] = {}
 }
+
+local transfer_interval = 5
+local transfer_slots = 6
 
 local function validate_entity(entity)
     if not entity or not entity.valid then
@@ -398,11 +403,20 @@ local function replace_surface_entity(cars, entity, index)
 end
 
 local function remove_logistics(car)
-    local chests = car.transfer_entities
-    for k, chest in pairs(chests) do
-        car.transfer_entities[k] = nil
-        chest.destroy()
+    local contents = {}
+    for k, chest in pairs(car.transfer_entities or {}) do
+        if chest.valid then
+            local inventory = chest.get_inventory(defines.inventory.chest)
+            local storage_inventory = game.create_inventory(#inventory)
+            for i = 1, #inventory do
+                storage_inventory[i].swap_stack(inventory[i])
+            end
+            contents[k] = storage_inventory
+            chest.destroy()
+        end
     end
+    car.transfer_entities = nil
+    return contents
 end
 
 local function set_new_area(car)
@@ -435,13 +449,20 @@ local function upgrade_surface(player, entity)
         end
         car.quality = ce.quality.name
         set_new_area(car)
-        remove_logistics(car)
+        local contents = remove_logistics(car)
         replace_entity(cars, ce, index)
         replace_doors(doors, ce, index)
         replace_surface(surfaces, ce, index)
         replace_surface_entity(cars, ce, index)
         kill_doors(car)
         Public.create_car_room(car)
+        for k, storage_inventory in pairs(contents) do
+            local inventory = car.transfer_entities[k].get_inventory(defines.inventory.chest)
+            for i = 1, #storage_inventory do
+                inventory[i].swap_stack(storage_inventory[i])
+            end
+            storage_inventory.destroy()
+        end
         saved_surfaces[player.name] = nil
         return true
     end
@@ -520,7 +541,8 @@ end
 ---@return nil
 local function kick_non_trusted_players_from_surface(car)
     local surface_index = car.surface
-    local trust_system = IC.get('trust_system')
+    local trust_systems = IC.get('trust_system')
+    local trust_system = trust_systems[car.owner]
     local allowed_surface = IC.get('allowed_surface') --[[@as string]]
     local main_surface = game.get_surface(allowed_surface) --[[@as LuaSurface]]
 
@@ -648,11 +670,9 @@ local function input_cargo(car, chest)
     end
 
     local chest_inventory = chest.get_inventory(defines.inventory.chest)
-    local free_slots = 0
-    for i = 1, chest_inventory.get_bar() - 1, 1 do
-        if not chest_inventory[i].valid_for_read then
-            free_slots = free_slots + 1
-        end
+    local free_slots = chest_inventory.count_empty_stacks(false, false)
+    if free_slots <= 0 then
+        goto continue
     end
 
     local has_request_slot = false
@@ -695,12 +715,24 @@ local function output_cargo(car, passive_chest)
     end
     local chest1 = passive_chest.get_inventory(defines.inventory.chest)
     local chest2 = car.entity.get_inventory(defines.inventory.car_trunk)
+
+    local can_insert = false
+    for _, item in pairs(chest1.get_contents()) do
+        if chest2.can_insert({ name = item.name, quality = item.quality, count = 1 }) then
+            can_insert = true
+            break
+        end
+    end
+    if not can_insert then
+        goto continue
+    end
+
     for i = 1, #chest1 do
         local t = chest1[i]
-        if t and t.valid then
+        if t.valid_for_read then
             local c = chest2.insert(t)
-            if (c > 0) then
-                chest1[i].count = chest1[i].count - c
+            if c > 0 then
+                t.count = t.count - c
             end
         end
     end
@@ -819,22 +851,11 @@ local remove_car =
         function (data)
             local player = data.player
             local car = data.car
-            player.remove_item({ name = car.name, count = 1, quality = car.quality })
-            player.remove_item({ name = car.name, count = 1, quality = 'normal' })
-        end
-    )
-
-local remove_entity =
-    Task.register(
-        function (data)
-            local player = data.player
-            local entity = data.entity
-            if not entity or not entity.valid then
+            if not player or not player.valid then
                 return
             end
 
-            player.remove_item({ name = entity.name, count = 1, quality = entity.quality.name })
-            player.remove_item({ name = entity.name, count = 1, quality = 'normal' })
+            player.remove_item({ name = car.name, count = 1, quality = car.quality })
         end
     )
 
@@ -917,12 +938,6 @@ function Public.save_car(event)
             car = car
         }
         Task.set_timeout_in_ticks(10, remove_car, params)
-        local params_entity =
-        {
-            player = player,
-            entity = entity
-        }
-        Task.set_timeout_in_ticks(10, remove_entity, params_entity)
         if restore_on_theft then
             local e = player.physical_surface.create_entity({ name = car.name, position = position, force = player.force, create_build_effect_smoke = false, quality = car.quality or 'normal' })
             e.health = health
@@ -1215,6 +1230,8 @@ function Public.validate_owner(player, entity)
     return false
 end
 
+Public.transfer_interval = transfer_interval
+
 function Public.create_room_surface(car)
     local unit_number = car.entity.unit_number
 
@@ -1246,8 +1263,10 @@ function Public.create_room_surface(car)
     surface.no_enemies_mode = true
     surface.freeze_daytime = true
     surface.daytime = 0.1
+    surface.generate_with_lab_tiles = true
     surface.request_to_generate_chunks({ 16, 16 }, 1)
     surface.force_generate_chunk_requests()
+    surface.generate_with_lab_tiles = false
 
     if ServerCommands.is_dev_server() then
         surface.ignore_surface_conditions = true
@@ -1257,9 +1276,11 @@ function Public.create_room_surface(car)
     end
 
     exclude_surface(surface)
+    local tiles = {}
     for _, tile in pairs(surface.find_tiles_filtered({ area = { { -20, -2 }, { 20, 2 } } })) do
-        surface.set_tiles({ { name = 'out-of-map', position = tile.position } }, true)
+        tiles[#tiles + 1] = { name = 'out-of-map', position = tile.position }
     end
+    surface.set_tiles(tiles, true)
     -- for _, tile in pairs(surface.find_tiles_filtered({ area = { { -21, -1 }, { -21, 4 } } })) do
     --     surface.set_tiles({ { name = out_of_map_tile, position = tile.position } }, true)
     -- end
@@ -1277,9 +1298,32 @@ function Public.create_car_room(car)
     local tiles = {}
 
     local car_area = car.area
-    for x = car_area.left_top.x, car_area.right_bottom.x - 1, 1 do
-        for y = car_area.left_top.y + 2, car_area.right_bottom.y - 3, 1 do
-            tiles[#tiles + 1] = { name = main_tile_name, position = { x, y } }
+    local left = car_area.left_top.x
+    local right = car_area.right_bottom.x - 1
+    local top = car_area.left_top.y + 2
+    local bottom = car_area.right_bottom.y - 3
+    local half_width = (right - left + 1) / 2
+    local half_height = (bottom - top + 1) / 2
+    local frame = 1
+    local last_dx = half_width
+    local last_dy = half_height - 2
+    if half_height >= 12 then
+        frame = 2
+        last_dx = half_width - 3
+        last_dy = half_height - 3
+    end
+
+    for x = left, right, 1 do
+        local dx = Math.min(x - left, right - x)
+        for y = top, bottom, 1 do
+            local dy = Math.min(y - top, bottom - y)
+            local tile_name = build_tile_name
+            if y - top < frame then
+                tile_name = shore_tile_name
+            elseif dx < frame or dy < frame or dx > last_dx or dy > last_dy then
+                tile_name = main_tile_name
+            end
+            tiles[#tiles + 1] = { name = tile_name, position = { x, y } }
         end
     end
 
@@ -1464,12 +1508,15 @@ function Public.remove_invalid_cars()
                     end
                 else
                     if not car.schedule_enable_mining then
-                        Task.set_timeout_in_ticks(30, enable_car_to_be_mined, { entity = car.entity, owner_name = owner.name })
+                        Task.set_timeout_in_ticks(30, enable_car_to_be_mined, { entity = car.entity, owner_name = car.owner_name })
+                        kick_players_from_surface(car)
                         cars[car_index] = nil
-                        if cars[car_index] then
-                            Server.output_script_data('IC::remove_invalid_cars -> car will be deleted since no valid owner was found for car index: ' .. car_index)
-                            cars[car_index] = nil
+                        for key, door_to_car_index in pairs(doors) do
+                            if car_index == door_to_car_index then
+                                doors[key] = nil
+                            end
                         end
+                        Server.output_script_data('IC::remove_invalid_cars -> car will be deleted since no valid owner was found for car index: ' .. car_index)
                     end
                 end
             end
@@ -1618,8 +1665,11 @@ end
 
 function Public.item_transfer()
     local cars = IC.get('cars')
+    local slot = game.tick / transfer_interval % transfer_slots
+    local index = 0
     for _, car in pairs(cars) do
-        if validate_entity(car.entity) then
+        index = index + 1
+        if index % transfer_slots == slot and validate_entity(car.entity) then
             if car.transfer_entities then
                 for _, e in pairs(car.transfer_entities) do
                     if validate_entity(e) then

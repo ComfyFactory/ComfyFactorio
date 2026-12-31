@@ -20,6 +20,7 @@ local main_button_name = Gui.uid_name()
 local main_frame_name = Gui.uid_name()
 
 local spectate_button_name = Gui.uid_name()
+Public.spectate_button_name = spectate_button_name
 local spectate_main_frame_name = Gui.uid_name()
 local spectate_ready_to_button_name = Gui.uid_name()
 local spectate_close_button_name = Gui.uid_name()
@@ -438,6 +439,10 @@ local function on_player_joined_game(event)
 end
 
 local function changed_surface(player)
+    if Public.is_in_cutscene(player) then
+        return
+    end
+
     local main_toggle_button_name = Gui.main_toggle_button_name
     local fish_main_button_name = Gui.top_main_gui_button
     local stateful_top_main_button_name = Public.stateful_main_button_name

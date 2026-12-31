@@ -76,6 +76,7 @@ exclude_files =
     '**/.*/*', --Ignore if path starts with .
     '**/stdlib/vendor/',
     '**/*WIP/',
+    'tests/',
     --Ignore development mods
     '**/combat-tester/',
     '**/test-maker/',
@@ -1451,7 +1452,7 @@ stds.factorio_defines =
                 anticolor = { other_fields = true },
                 build_mode = { fields = { 'forced', 'normal', 'superforced' } },
                 behavior_result = { fields = { 'success', 'in_progress', 'deleted', 'fail' } },
-                build_check_type = { fields = { 'script', 'manual', 'ghost_revive', 'ghost_place' } },
+                build_check_type = { fields = { 'script', 'manual', 'ghost_revive', 'ghost_place', 'blueprint_ghost', 'manual_ghost', 'script_ghost' } },
                 chain_signal_state = { fields = { 'partially_open', 'none_open', 'none', 'all_open' } },
                 chunk_generated_status =
                 {
@@ -1713,6 +1714,7 @@ stds.factorio_defines =
                         'on_ai_command_completed',
                         'on_area_cloned',
                         'on_biter_base_built',
+                        'on_blueprint_settings_pasted',
                         'on_brush_cloned',
                         'on_build_base_arrived',
                         'on_built_entity',
@@ -1979,6 +1981,7 @@ stds.factorio_defines =
                         'logistic'
                     }
                 },
+                selection_mode = { fields = { 'select', 'alt_select', 'reverse_select', 'alt_reverse_select', 'super_forced_select' } },
                 input_action =
                 {
                     fields =
@@ -2080,6 +2083,7 @@ stds.factorio_defines =
                         'change_item_label',
                         'toggle_show_entity_info',
                         'flush_opened_entity_fluid',
+                        'flush_opened_entity_fluid_system',
                         'import_blueprint_string',
                         'toggle_map_editor',
                         'change_train_wait_condition_data',

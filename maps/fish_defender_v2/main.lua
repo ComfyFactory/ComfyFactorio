@@ -17,6 +17,7 @@ local Map = require 'modules.map_info'
 local Event = require 'utils.event'
 local Reset = require 'utils.functions.soft_reset'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Session = require 'utils.datastore.session_data'
 local Poll = require 'utils.gui.poll'
 local Score = require 'utils.gui.score'
@@ -1418,6 +1419,8 @@ local function on_player_respawned(event)
     player.character.destructible = false
 end
 
+ScenarioRegistry.set_scenario('Fish_Defender')
+
 local function has_the_game_ended()
     local this = Public.get()
     if this.market_age then
@@ -1446,6 +1449,9 @@ local function has_the_game_ended()
             if this.game_restart_timer > 0 then
                 this.game_reset = true
                 game.print('Game will ' .. cause_msg .. ' in ' .. this.game_restart_timer / 60 .. ' seconds!', { r = 0.22, g = 0.88, b = 0.22 })
+            end
+            if not shutdown and this.game_restart_timer == 0 and ScenarioRegistry.return_to_lobby() then
+                return
             end
             if soft_reset and this.game_restart_timer == 0 then
                 this.game_reset_tick = nil

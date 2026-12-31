@@ -2,6 +2,7 @@ local Event = require 'utils.event'
 local Server = require 'utils.server'
 local Global = require 'utils.global'
 local Gui = require 'utils.gui'
+local Math = require 'utils.math.math'
 
 local this = {
     difficulties = {
@@ -227,7 +228,7 @@ local function set_difficulty()
         return
     end
     a = a / vote_count
-    local new_index = math.round(a, 0)
+    local new_index = Math.round(a, 0)
     if this.difficulty_vote_index ~= new_index then
         local message = { 'modules.difficulty_vote_diff_change', this.difficulties[new_index].name }
         game.print(message, this.difficulties[new_index].print_color)

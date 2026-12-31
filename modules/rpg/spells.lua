@@ -377,6 +377,7 @@ local function create_entity(data)
             local e = surface.create_entity({ name = entity_name, position = position, force = force })
             tame_unit_effects(player, e)
             Public.remove_mana(player, self.mana_cost)
+            Public.register_cooldown_for_spell(player)
             return true
         else
             Public.display_notification(player, 'Cannot place entity.', Color.warning)

@@ -116,14 +116,14 @@ function Public.get_season_scores()
     local secs = Server.get_current_time()
     if not secs then
         return
-    else
-        local server_name_matches = Server.check_server_name(Public.discord_name)
-        if server_name_matches then
-            try_get_data(score_dataset, score_key, get_scores)
-        else
-            try_get_data(score_dataset, score_key_dev, get_scores)
-        end
     end
+
+    local server_name = Server.check_server_name(Public.discord_name)
+    local key = score_key_dev
+    if server_name then
+        key = score_key
+    end
+    try_get_data(score_dataset, key, get_scores)
 end
 
 -- local Core = require 'maps.mountain_fortress_v3.core' Core.set_season_scores()
@@ -131,14 +131,14 @@ function Public.set_season_scores()
     local secs = Server.get_current_time()
     if not secs then
         return
-    else
-        local server_name_matches = Server.check_server_name(Public.discord_name)
-        if server_name_matches then
-            write_additional_stats(score_key)
-        else
-            write_additional_stats(score_key_dev)
-        end
     end
+
+    local server_name = Server.check_server_name(Public.discord_name)
+    local key = score_key_dev
+    if server_name then
+        key = score_key
+    end
+    write_additional_stats(key)
 end
 
 local sorting_symbol = { ascending = '▲', descending = '▼' }
@@ -307,16 +307,12 @@ end
 Server.on_data_set_changed(
     score_dataset,
     function (data)
-        if data.value then
-            this.seasons = data.value
+        local server_name = Server.check_server_name(Public.discord_name)
+        local key = score_key_dev
+        if server_name then
+            key = score_key
         end
-    end
-)
-
-Server.on_data_set_changed(
-    score_key_dev,
-    function (data)
-        if data.value then
+        if data.key == key and type(data.value) == 'table' then
             this.seasons = data.value
         end
     end

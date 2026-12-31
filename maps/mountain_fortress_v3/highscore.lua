@@ -55,6 +55,9 @@ local function calculateMedian(tbl)
     table.sort(tbl)
 
     local n = #tbl
+    if n == 0 then
+        return 0
+    end
     if n % 2 == 1 then
         return tbl[(n + 1) / 2]
     else

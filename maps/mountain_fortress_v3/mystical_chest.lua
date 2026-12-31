@@ -228,11 +228,15 @@ end
 
 local restore_mining_speed_token =
     Task.register(
-        function ()
+        function (event)
             local mc_rewards = Public.get('mc_rewards')
+            if (event and event.started) ~= mc_rewards.started then
+                return
+            end
+
             local force = game.forces.player
             if mc_rewards.temp_boosts.mining then
-                force.manual_mining_speed_modifier = force.manual_mining_speed_modifier - 0.5
+                force.manual_mining_speed_modifier = force.manual_mining_speed_modifier - 1
                 mc_rewards.temp_boosts.mining = nil
                 local message = ({ 'locomotive.mining_bonus_end' })
                 Alert.alert_all_players(10, message, nil, 'achievement/tech-maniac', nil, 'global')
@@ -242,8 +246,12 @@ local restore_mining_speed_token =
 
 local restore_crafting_speed_token =
     Task.register(
-        function ()
+        function (event)
             local mc_rewards = Public.get('mc_rewards')
+            if (event and event.started) ~= mc_rewards.started then
+                return
+            end
+
             local force = game.forces.player
             if mc_rewards.temp_boosts.crafting then
                 force.manual_crafting_speed_modifier = force.manual_crafting_speed_modifier - 1
@@ -258,6 +266,10 @@ local restore_modifier_token =
     Task.register(
         function (event)
             local mc_rewards = Public.get('mc_rewards')
+            if event.started ~= mc_rewards.started then
+                return
+            end
+
             local modifier = event.modifier
             if not modifier then
                 return
@@ -273,8 +285,16 @@ local restore_active_modifier_token =
     Task.register(
         function (event)
             local mc_rewards = Public.get('mc_rewards')
+            if event.started ~= mc_rewards.started then
+                return
+            end
+
             local modifier = event.modifier
             if not modifier then
+                return
+            end
+
+            if not mc_rewards.active_boosts[modifier] then
                 return
             end
 
@@ -299,8 +319,12 @@ local restore_movement_speed_token =
         function (event)
             local mc_rewards = Public.get('mc_rewards')
             local force = game.forces.player
+            if event.started ~= mc_rewards.started then
+                return
+            end
+
             if mc_rewards.temp_boosts.movement then
-                force.character_running_speed_modifier = event.speed
+                force.character_running_speed_modifier = event.bonus and math.max(0, force.character_running_speed_modifier - event.bonus) or event.speed
                 mc_rewards.temp_boosts.movement = nil
                 local message = ({ 'locomotive.movement_bonus_end' })
                 Alert.alert_all_players(10, message, nil, 'achievement/tech-maniac', nil, 'global')
@@ -324,7 +348,7 @@ local mc_random_rewards =
             mystical_rewards.xp_bonus = mystical_rewards.xp_bonus and mystical_rewards.xp_bonus + 1 or 1
 
             mc_rewards.temp_boosts.xp = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'xp' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'xp', started = mc_rewards.started })
             local rng = Math.random(2048, 10240)
             local scale_factor = 0.5 + (zone / 20)
             rng = Math.floor(rng * scale_factor)
@@ -347,7 +371,7 @@ local mc_random_rewards =
                 return false, { 'mtn_v3_rewards.science_bonus_is_already_applied_and_is_currently' }
             end
             mc_rewards.temp_boosts.science = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'science' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'science', started = mc_rewards.started })
 
 
             local mystical_chest = Public.get('mystical_chest')
@@ -387,7 +411,7 @@ local mc_random_rewards =
                 return false, { 'mtn_v3_rewards.ammo_bonus_is_already_applied_and_is_currently' }
             end
             mc_rewards.temp_boosts.ammo = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'ammo' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'ammo', started = mc_rewards.started })
 
 
             local mystical_chest = Public.get('mystical_chest')
@@ -428,7 +452,7 @@ local mc_random_rewards =
             end
             mc_rewards.temp_boosts.market_reroll = true
             mc_rewards.active_boosts.market_reroll = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'market_reroll' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'market_reroll', started = mc_rewards.started })
 
             Public.set('market_reroll_bonus', Public.get('market_reroll_bonus') and Public.get('market_reroll_bonus') + 1 or 1)
 
@@ -474,8 +498,8 @@ local mc_random_rewards =
             end
             mc_rewards.temp_boosts.coins = true
             mc_rewards.active_boosts.coins = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'coins' })
-            Task.set_timeout_in_ticks(54000, restore_active_modifier_token, { modifier = 'coins' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'coins', started = mc_rewards.started })
+            Task.set_timeout_in_ticks(54000, restore_active_modifier_token, { modifier = 'coins', started = mc_rewards.started })
             Public.set('coin_amount_previous', Public.get('coin_amount'))
             Public.set('coin_amount', 3)
 
@@ -505,7 +529,7 @@ local mc_random_rewards =
             end
             mc_rewards.temp_boosts.tactical_bacon = true
             mc_rewards.active_boosts.tactical_bacon = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'tactical_bacon' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'tactical_bacon', started = mc_rewards.started })
 
             local mystical_chest = Public.get('mystical_chest')
             if not (mystical_chest and mystical_chest.valid) then
@@ -605,8 +629,8 @@ local mc_random_rewards =
             end
             mc_rewards.temp_boosts.lab_overclock = true
             mc_rewards.active_boosts.lab_overclock = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'lab_overclock' })
-            Task.set_timeout_in_ticks(54000, restore_active_modifier_token, { modifier = 'lab_overclock' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'lab_overclock', started = mc_rewards.started })
+            Task.set_timeout_in_ticks(54000, restore_active_modifier_token, { modifier = 'lab_overclock', started = mc_rewards.started })
 
             game.forces.player.laboratory_speed_modifier = game.forces.player.laboratory_speed_modifier + 1
 
@@ -636,8 +660,8 @@ local mc_random_rewards =
             end
             mc_rewards.temp_boosts.prototype_data_disk = true
             mc_rewards.active_boosts.prototype_data_disk = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'prototype_data_disk' })
-            Task.set_timeout_in_ticks(54000, restore_active_modifier_token, { modifier = 'prototype_data_disk' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'prototype_data_disk', started = mc_rewards.started })
+            Task.set_timeout_in_ticks(54000, restore_active_modifier_token, { modifier = 'prototype_data_disk', started = mc_rewards.started })
 
             Public.set('prototype_data_disk_bonus', (Math.random(50, 90) / 100))
 
@@ -667,8 +691,8 @@ local mc_random_rewards =
     --         end
     --         mc_rewards.temp_boosts.lucky = true
     --         mc_rewards.active_boosts.lucky = true
-    --         Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'lucky' })
-    --         Task.set_timeout_in_ticks(54000, restore_active_modifier_token, { modifier = 'lucky' })
+    --         Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'lucky', started = mc_rewards.started })
+    --         Task.set_timeout_in_ticks(54000, restore_active_modifier_token, { modifier = 'lucky', started = mc_rewards.started })
 
 
     --         local mystical_chest = Public.get('mystical_chest')
@@ -696,7 +720,7 @@ local mc_random_rewards =
                 return false, { 'mtn_v3_rewards.oil_bonus_is_already_applied_and_is_currently' }
             end
             mc_rewards.temp_boosts.oil = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'oil' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'oil', started = mc_rewards.started })
 
 
             local mystical_chest = Public.get('mystical_chest')
@@ -734,7 +758,7 @@ local mc_random_rewards =
             mystical_rewards.coins_bonus = mystical_rewards.coins_bonus and mystical_rewards.coins_bonus + 1 or 1
 
             mc_rewards.temp_boosts.coins = true
-            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'coins' })
+            Task.set_timeout_in_ticks(modifier_cooldown, restore_modifier_token, { modifier = 'coins', started = mc_rewards.started })
             local players = game.connected_players
             for i = 1, #players do
                 local rng = Math.random(256, 1024)
@@ -772,13 +796,13 @@ local mc_random_rewards =
 
             mc_rewards.temp_boosts.movement = true
 
-            Task.set_timeout_in_ticks(108000, restore_movement_speed_token, { speed = force.character_running_speed_modifier })
             local scale_factor = 0.5 + (zone / 10)
             local speed = 0.6 * scale_factor
             if speed > 1 then
                 speed = 1
             end
             force.character_running_speed_modifier = force.character_running_speed_modifier + speed
+            Task.set_timeout_in_ticks(108000, restore_movement_speed_token, { bonus = speed, started = mc_rewards.started })
             local message = ({ 'locomotive.movement_bonus', player.name })
             Alert.alert_all_players(15, message, nil, 'achievement/tech-maniac', nil, 'global')
             Server.to_discord_bold(table.concat { '*** ', '[Mystical Chest] ' .. player.name .. ' has granted movement speed bonus for the whole team!', ' ***' })
@@ -803,7 +827,7 @@ local mc_random_rewards =
 
             mc_rewards.temp_boosts.mining = true
 
-            Task.set_timeout_in_ticks(108000, restore_mining_speed_token)
+            Task.set_timeout_in_ticks(108000, restore_mining_speed_token, { started = mc_rewards.started })
             force.manual_mining_speed_modifier = force.manual_mining_speed_modifier + 1
             local message = ({ 'locomotive.mining_bonus', player.name })
             Alert.alert_all_players(15, message, nil, 'achievement/tech-maniac', nil, 'global')
@@ -829,8 +853,8 @@ local mc_random_rewards =
 
             mc_rewards.temp_boosts.crafting = true
 
-            Task.set_timeout_in_ticks(108000, restore_crafting_speed_token)
-            force.manual_crafting_speed_modifier = force.manual_crafting_speed_modifier + 2
+            Task.set_timeout_in_ticks(108000, restore_crafting_speed_token, { started = mc_rewards.started })
+            force.manual_crafting_speed_modifier = force.manual_crafting_speed_modifier + 1
             local message = ({ 'locomotive.crafting_bonus', player.name })
             Alert.alert_all_players(15, message, nil, 'achievement/tech-maniac', nil, 'global')
             Server.to_discord_bold(table.concat { '*** ', '[Mystical Chest] ' .. player.name .. ' has granted crafting speed bonus for the whole team!', ' ***' })
@@ -1069,7 +1093,8 @@ function Public.add_mystical_chest(player)
 
     local inventory = entity.get_inventory(defines.inventory.chest)
 
-    for key, item_stack in pairs(mystical_chest_price) do
+    for key = #mystical_chest_price, 1, -1 do
+        local item_stack = mystical_chest_price[key]
         local stack = { name = item_stack.value.name, count = item_stack.min }
         local count_removed = inventory.remove(stack)
         mystical_chest_price[key].min = mystical_chest_price[key].min - count_removed

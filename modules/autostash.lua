@@ -166,26 +166,26 @@ local function chest_is_valid(chest)
 
     local i1 = chest.surface.find_entity('long-handed-inserter', { chest.position.x - 2, chest.position.y })
     if i1 then
-        if i1.direction == 2 or i1.direction == 6 then
+        if i1.direction == 4 or i1.direction == 12 then
             return false
         end
     end
     local i2 = chest.surface.find_entity('long-handed-inserter', { chest.position.x + 2, chest.position.y })
     if i2 then
-        if i2.direction == 2 or i2.direction == 6 then
+        if i2.direction == 4 or i2.direction == 12 then
             return false
         end
     end
 
     local i3 = chest.surface.find_entity('long-handed-inserter', { chest.position.x, chest.position.y - 2 })
     if i3 then
-        if i3.direction == 0 or i3.direction == 4 then
+        if i3.direction == 0 or i3.direction == 8 then
             return false
         end
     end
     local i4 = chest.surface.find_entity('long-handed-inserter', { chest.position.x, chest.position.y + 2 })
     if i4 then
-        if i4.direction == 0 or i4.direction == 4 then
+        if i4.direction == 0 or i4.direction == 8 then
             return false
         end
     end
@@ -268,20 +268,6 @@ local function get_nearby_chests(player, a, furnace, wagon)
         inventories[size_of_chests] = entity.get_inventory(inventory_type)
     end
     return { chest = chests, inventory = inventories }
-end
-
-local function check_if_valid_requests(chest)
-    if not chest or not chest.valid then
-        return false
-    end
-
-    local logistics = chest.get_logistic_point(defines.logistic_member_index.logistic_container)
-    if logistics then
-        local filters = Core.get_filters(logistics)
-        return #filters > 0
-    else
-        return false
-    end
 end
 
 local function insert_to_furnace(inventory, stack, chests, floaty_text_list)
@@ -452,7 +438,7 @@ local function insert_into_wagon_filtered(stack, chests, name, floaty_text_list)
                 if chest_inventory.can_insert(stack) then
                     if chest_inventory.get_filter(index) ~= nil then
                         local n = chest_inventory.get_filter(index)
-                        if n == name then
+                        if n.name == name then
                             local inserted_count = chest_inventory.insert(stack)
                             stack.count = stack.count - inserted_count
                             prepare_floaty_text(floaty_text_list, chest.surface, chest.position, name, inserted_count)
@@ -486,143 +472,70 @@ local function insert_into_wagon_filtered(stack, chests, name, floaty_text_list)
     end
 end
 
-local function insert_item_into_chest(stack, chests, filtered_chests, name, floaty_text_list, previous_insert)
-    local container =
-    {
-        ['container'] = true,
-        ['logistic-container'] = true,
-        ['linked-container'] = true
-    }
-    --Attemp to store in chest that stored last same item
-    if previous_insert.name == name and previous_insert.full ~= nil then
-        local chest_inventory = chests.inventory[previous_insert.full]
-        if chest_inventory and chest_inventory.can_insert(stack) then
-            local inserted_count = chest_inventory.insert(stack)
-            stack.count = stack.count - inserted_count
-            prepare_floaty_text(floaty_text_list, chests.chest[previous_insert.full].surface, chests.chest[previous_insert.full].position, name, inserted_count)
-            if stack.count <= 0 then
-                return previous_insert.full
-            end
-        end
+local container_types =
+{
+    ['container'] = true,
+    ['logistic-container'] = true,
+    ['linked-container'] = true
+}
+
+local function insert_item_into_chest(stack, states, name, floaty_text_list, session)
+    local key = name .. ':' .. stack.quality.name
+    if stack.health < 1 then
+        key = key .. ':' .. stack.health
+    end
+    if session.no_room[key] then
+        return
     end
 
-    --- Attempt to store in req slots that are filtered
-    for chestnr, chest in pairs(chests.chest) do
-        if chest.type == 'logistic-container' then
-            local chest_inventory = chests.inventory[chestnr]
-            local logistics = chest.get_logistic_point(defines.logistic_member_index.logistic_container)
-            local filters = Core.get_filters(logistics)
-            for _, filter in pairs(filters) do
-                if filter.value.name == name then
-                    local inserted_count = chest_inventory.insert(stack)
-                    stack.count = stack.count - inserted_count
-                    prepare_floaty_text(floaty_text_list, chest.surface, chest.position, name, inserted_count)
-                    if stack.count <= 0 then
-                        return chestnr
+    local first_pass = 2
+    if session.previous_name == name and session.previous then
+        first_pass = 1
+    end
+    session.previous_name = name
+
+    for pass = first_pass, 5 do
+        for _, state in ipairs(states) do
+            local usable = false
+            if not state.full[key] and (state.has_empty_slot or state.contents[name]) then
+                if pass == 1 then
+                    usable = state == session.previous
+                elseif pass == 2 then
+                    usable = state.requests and state.requests[name]
+                elseif pass == 3 then
+                    usable = state.storage and state.contents[name]
+                elseif state.storage and (pass == 5 or not next(state.contents)) then
+                    if state.free == nil then
+                        state.free = chest_is_valid(state.chest)
                     end
+                    usable = state.free
+                end
+            end
+
+            if usable then
+                local count = stack.count
+                local inserted_count = state.inventory.insert(stack)
+                if inserted_count > 0 then
+                    state.contents[name] = true
+                    prepare_floaty_text(floaty_text_list, state.surface, state.position, name, inserted_count)
+                end
+                if inserted_count >= count then
+                    stack.clear()
+                else
+                    stack.count = count - inserted_count
+                    state.full[key] = true
+                end
+                state.has_empty_slot = state.has_empty_slot and state.inventory.count_empty_stacks(true, false) > 0
+                if inserted_count >= count then
+                    session.previous = state
+                    return
                 end
             end
         end
     end
 
-    --Attempt to store in chests that already have the same item.
-    for chestnr, chest in pairs(chests.chest) do
-        if container[chest.type] then
-            if check_if_valid_requests(chest) then
-                goto continue
-            end
-            local chest_inventory = chests.inventory[chestnr]
-            if chest_inventory and chest_inventory.find_item_stack(stack.name) then
-                if chest_inventory.can_insert(stack) then
-                    local inserted_count = chest_inventory.insert(stack)
-                    stack.count = stack.count - inserted_count
-                    prepare_floaty_text(floaty_text_list, chest.surface, chest.position, name, inserted_count)
-                    if stack.count <= 0 then
-                        return chestnr
-                    end
-                end
-            end
-            ::continue::
-        end
-    end
-
-    --Attempt to store in empty chests.
-    for chestnr, chest in pairs(filtered_chests.chest) do
-        if container[chest.type] then
-            if check_if_valid_requests(chest) then
-                goto continue
-            end
-            local chest_inventory = filtered_chests.inventory[chestnr]
-            if not chest_inventory then
-                break
-            end
-            local count = chest_inventory.get_item_count() == 0
-            if count then
-                local inserted_count = chest_inventory.insert(stack)
-                stack.count = stack.count - inserted_count
-                prepare_floaty_text(floaty_text_list, chest.surface, chest.position, name, inserted_count)
-                if stack.count <= 0 then
-                    return chestnr
-                end
-            end
-            ::continue::
-        end
-    end
-
-    local item_prototypes = prototypes.item
-
-    --Attempt to store in chests with same item subgroup.
-    local item_subgroup = prototypes.item[name].subgroup.name
-    if item_subgroup then
-        for chestnr, chest in pairs(filtered_chests.chest) do
-            if check_if_valid_requests(chest) then
-                goto continue
-            end
-            if container[chest.type] then
-                local chest_inventory = filtered_chests.inventory[chestnr]
-                if not chest_inventory then
-                    break
-                end
-                local content = chest_inventory.get_contents()
-                if chest_inventory.can_insert(stack) then
-                    for equal_name, _ in pairs(content) do
-                        local t = item_prototypes[equal_name]
-                        if t and t.subgroup.name == item_subgroup then
-                            local inserted_count = chest_inventory.insert(stack)
-                            stack.count = stack.count - inserted_count
-                            prepare_floaty_text(floaty_text_list, chest.surface, chest.position, name, inserted_count)
-                            if stack.count <= 0 then
-                                return chestnr
-                            end
-                        end
-                    end
-                end
-            end
-            ::continue::
-        end
-    end
-
-    --Attempt to store in mixed chests.
-    for chestnr, chest in pairs(filtered_chests.chest) do
-        if container[chest.type] then
-            if check_if_valid_requests(chest) then
-                goto continue
-            end
-            local chest_inventory = filtered_chests.inventory[chestnr]
-            if not chest_inventory then
-                break
-            end
-            if chest_inventory.can_insert(stack) then
-                local inserted_count = chest_inventory.insert(stack)
-                stack.count = stack.count - inserted_count
-                prepare_floaty_text(floaty_text_list, chest.surface, chest.position, name, inserted_count)
-                if stack.count <= 0 then
-                    return chestnr
-                end
-            end
-            ::continue::
-        end
-    end
+    session.previous = nil
+    session.no_room[key] = true
 end
 
 local function auto_stash(player, event)
@@ -665,13 +578,44 @@ local function auto_stash(player, event)
         return
     end
 
-    local filtered_chests = { chest = {}, inventory = {} }
-    for index, e in pairs(chests.chest) do
-        if chest_is_valid(e) then
-            filtered_chests.chest[index] = e
-            filtered_chests.inventory[index] = chests.inventory[index]
+    local states = {}
+    if not ctrl and not shift then
+        for chestnr, chest in pairs(chests.chest) do
+            local requests
+            if chest.type == 'logistic-container' then
+                local logistics = chest.get_logistic_point(defines.logistic_member_index.logistic_container)
+                if logistics then
+                    for _, filter in pairs(Core.get_filters(logistics)) do
+                        requests = requests or {}
+                        requests[filter.value.name] = true
+                    end
+                end
+            end
+
+            local chest_inventory = chests.inventory[chestnr]
+            local contents = {}
+            if chest_inventory then
+                for _, item in pairs(chest_inventory.get_contents()) do
+                    contents[item.name] = true
+                end
+            end
+
+            states[#states + 1] =
+            {
+                chest = chest,
+                surface = chest.surface,
+                position = chest.position,
+                inventory = chest_inventory,
+                requests = requests,
+                contents = contents,
+                full = {},
+                has_empty_slot = chest_inventory and chest_inventory.count_empty_stacks(true, false) > 0,
+                storage = container_types[chest.type] and chest_inventory and not requests
+            }
         end
     end
+
+    local session = { no_room = {} }
 
     this.floating_text_y_offsets = {}
 
@@ -685,13 +629,12 @@ local function auto_stash(player, event)
 
     local furnace_fuels =
     {
-        ['coal'] = { count = 0, quality = nil },
-        ['iron-ore'] = { count = 0, quality = nil },
-        ['copper-ore'] = { count = 0, quality = nil },
-        ['stone'] = { count = 0, quality = nil }
+        ['coal'] = {},
+        ['iron-ore'] = {},
+        ['copper-ore'] = {},
+        ['stone'] = {}
     }
 
-    local full_insert = { full = nil, name = nil }
     for i = #inventory, 1, -1 do
         if not inventory[i].valid_for_read then
             goto continue
@@ -703,36 +646,35 @@ local function auto_stash(player, event)
             if ctrl and this.insert_into_furnace then
                 if button == defines.mouse_button_type.right then
                     if is_furnace_fuel or is_resource then
-                        furnace_fuels[name] = furnace_fuels[name] or { count = 0, quality = nil }
-                        furnace_fuels[name].count = furnace_fuels[name].count + inventory[i].count
-                        furnace_fuels[name].quality = inventory[i].quality
+                        local quality = inventory[i].quality.name
+                        furnace_fuels[name] = furnace_fuels[name] or {}
+                        furnace_fuels[name][quality] = (furnace_fuels[name][quality] or 0) + inventory[i].count
                     end
                 end
             elseif shift and this.insert_into_wagon then -- insert into wagon
                 if button == defines.mouse_button_type.right then -- insert all ores into wagon
                     if is_resource then
-                        full_insert = { full = insert_into_wagon(inventory[i], chests, name, floaty_text_list), name = name }
+                        insert_into_wagon(inventory[i], chests, name, floaty_text_list)
                     end
                 end
                 if button == defines.mouse_button_type.left then -- insert all filtered into wagon
-                    full_insert = { full = insert_into_wagon_filtered(inventory[i], chests, name, floaty_text_list), name = name }
+                    insert_into_wagon_filtered(inventory[i], chests, name, floaty_text_list)
                 end
             elseif button == defines.mouse_button_type.right then -- only ores to nearby chests
                 if is_resource then
-                    full_insert = { full = insert_item_into_chest(inventory[i], chests, filtered_chests, name, floaty_text_list, full_insert), name = name }
+                    insert_item_into_chest(inventory[i], states, name, floaty_text_list, session)
                 end
             elseif button == defines.mouse_button_type.left then -- all items to nearby chests
-                full_insert = { full = insert_item_into_chest(inventory[i], chests, filtered_chests, name, floaty_text_list, full_insert), name = name }
-            end
-            if not full_insert.success then
-                hotbar_items[#hotbar_items + 1] = name
+                insert_item_into_chest(inventory[i], states, name, floaty_text_list, session)
             end
         end
         ::continue::
     end
-    for item_name, item_data in pairs(furnace_fuels) do
-        local stack = { name = item_name, count = item_data.count, quality = item_data.quality }
-        insert_to_furnace(inventory, stack, chests, floaty_text_list)
+    for item_name, qualities in pairs(furnace_fuels) do
+        for quality, count in pairs(qualities) do
+            local stack = { name = item_name, count = count, quality = quality }
+            insert_to_furnace(inventory, stack, chests, floaty_text_list)
+        end
     end
 
     for _, texts in pairs(floaty_text_list) do

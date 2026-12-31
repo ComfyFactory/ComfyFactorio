@@ -186,10 +186,14 @@ local function mute(player, source_player)
         clear_validation_action(source_player.name, 'mute')
         return
     end
-    Jailed.try_ul_data(player.name, true, source_player.name, 'Jailed and muted by ' .. source_player.name .. '!', true)
-    local muted = Jailed.mute_player(player)
+    local muted = true
+    if Jailed.exists(player.name) then
+        muted = Jailed.mute_player(player)
+    else
+        Jailed.try_ul_data(player.name, true, source_player.name, 'Jailed and muted by ' .. source_player.name .. '!', true)
+    end
     local muted_str = muted and 'muted' or 'unmuted'
-    clear_validation_action(source_player.name, 'jail')
+    clear_validation_action(source_player.name, 'mute')
     game.print(player.name .. ' was ' .. muted_str .. ' by player ' .. source_player.name .. '!', { r = 1, g = 0.5, b = 0.1 })
 end
 

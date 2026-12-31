@@ -133,6 +133,10 @@ local function get_quality_from_level(rpg_char)
     local level = rpg_char.current_zone
     if not level then return end
 
+    while level > 1 and not Public.quality_per_level[level] do
+        level = level - 1
+    end
+
     if Public.quality_per_level[level] then
         local quality = Public.quality_per_level[level]
 
@@ -195,19 +199,29 @@ local function set_train_final_health(final_damage_amount)
         return
     end
 
+    if final_damage_amount > 0 then
+        final_damage_amount = Public.absorb_train_damage(final_damage_amount)
+        if final_damage_amount <= 0 then
+            Public.sync_train_health(this.locomotive_health)
+            return
+        end
+    end
+
     local max_health = this.locomotive_max_health
     local previous_health = Math.min(this.locomotive_health, max_health)
     local health = previous_health > 0 and Math.floor(previous_health - final_damage_amount) or 0
     health = Public.sync_train_health(health)
     if health == 0 then
         this.locomotive_position = locomotive.position
-        Public.game_is_over()
+        Public.game_is_over('train_destroyed')
         return
     end
 
     if final_damage_amount < 0 then
         return
     end
+
+    Public.record_train_damage()
 
     local poison = not this.poison_deployed and previous_health >= max_health * 0.4 and health <= max_health * 0.5
     local robotics = not this.robotics_deployed and previous_health >= max_health * 0.2 and health <= max_health * 0.3
@@ -1543,8 +1557,7 @@ local function notify_game_lost_to_discord(mvp)
                     },
                     {
                         title = 'Threat:',
-                        ---@descriptioniagnostic disable-next-line: param-type-mismatch
-                        text2 = format_number(threat, true),
+                        description = format_number(threat, true),
                         inline = 'false'
                     },
                     {
@@ -1583,7 +1596,8 @@ local function notify_game_lost_to_discord(mvp)
 end
 
 
-function Public.game_is_over()
+function Public.game_is_over(reason)
+    Public.set_loss_reason(reason)
     Public.set('game_lost', true)
     Public.loco_died()
 end
@@ -1636,6 +1650,7 @@ function Public.loco_died()
 
     Collapse.start_now(false, true)
 
+    Public.record_round_loss()
     Public.reset_win_streak()
 
     local this = Public.get()
@@ -1644,7 +1659,7 @@ function Public.loco_died()
         Public.sync_train_health(0)
     end
     if this.health_text and this.health_text.valid and this.locomotive and this.locomotive.valid then
-        this.locomotive.color = { 0.49, 0, 255, 1 }
+        this.locomotive.color = { 45, 45, 48 }
     end
     WD.set('game_lost', true)
     WD.set('target', nil)

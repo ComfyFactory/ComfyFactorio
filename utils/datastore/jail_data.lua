@@ -1096,21 +1096,23 @@ function Public.normies_can_jail(value)
 end
 
 ---
---- Mutes a player completely from chatting
+--- Toggles the mute of a jailed player
 ---@param player LuaPlayer
 function Public.mute_player(player)
     if not player or not player.valid then
         return error('Player was not valid.')
     end
 
-    local gulag = get_super_gulag_permission_group()
-    if not gulag.players[player.index] then
-        gulag.add_player(player)
-        return true
-    else
-        gulag.remove_player(player)
+    if not jailed[player.name] then
         return false
     end
+
+    local p_data = get_player_data(player)
+    p_data.muted = not p_data.muted
+
+    local gulag = p_data.muted and get_super_gulag_permission_group() or get_gulag_permission_group()
+    gulag.add_player(player)
+    return p_data.muted
 end
 
 Server.on_data_set_changed(
@@ -1152,6 +1154,7 @@ Commands.new('free', 'Brings back the player from gulag.')
     end)
 
 Commands.new('toggle_jail_permission', 'Usable only for admins - controls who may use jail commands!')
+    :require_admin()
     :require_backend()
     :add_parameter('target-player', false, 'player')
     :add_parameter('reason', false, 'string')
@@ -1367,14 +1370,14 @@ Event.add(
 
         local surface = game.surfaces['gulag']
 
+        local p_data = get_player_data(player)
         if player.surface.index ~= surface.index then
-            local p_data = get_player_data(player)
             if jailed[player.name] and p_data and p_data.locked then
                 teleport_player_to_gulag(player, 'jail', p_data.muted or false)
             end
         end
 
-        local gulag = get_gulag_permission_group()
+        local gulag = p_data and p_data.muted and get_super_gulag_permission_group() or get_gulag_permission_group()
         gulag.add_player(player)
 
         if player.character and player.character.valid and player.character.driving then

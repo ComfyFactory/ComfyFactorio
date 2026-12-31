@@ -24,6 +24,9 @@ local convert_chest_to_linked = Gui.uid_name()
 local item_name_frame_name = Gui.uid_name()
 local close_name = Gui.uid_name()
 
+local container_check_interval = 10
+local container_check_slots = 12
+
 local deepcopy = table.deepcopy
 local insert = table.insert
 local pairs = pairs
@@ -906,7 +909,7 @@ local function update_gui()
         local unit_number = entity.unit_number
         local container = fetch_container(unit_number)
         if not container then
-            break
+            goto continue
         end
 
         local mode = container.mode
@@ -915,17 +918,30 @@ local function update_gui()
             goto continue
         end
 
-        frame.clear()
-
         if mode == 2 and not container.linked_to then
-            return
+            if chest_gui_data.content ~= 'unlinked' then
+                chest_gui_data.content = 'unlinked'
+                frame.clear()
+            end
+            goto continue
         end
+
+        local content = container.chest.get_inventory(defines.inventory.chest).get_contents()
+        local content_key = {}
+        for _, data in pairs(content) do
+            content_key[#content_key + 1] = data.name .. '=' .. data.count
+        end
+        content_key = table.concat(content_key, ';')
+        if chest_gui_data.content == content_key then
+            goto continue
+        end
+        chest_gui_data.content = content_key
+
+        frame.clear()
 
         local tbl = frame.add { type = 'table', column_count = 10, name = 'linked_chest_inventory' }
         local total = 0
         local items = {}
-
-        local content = container.chest.get_inventory(defines.inventory.chest).get_contents()
 
         for _, data in pairs(content) do
             if data.name ~= 'count' then
@@ -1028,7 +1044,7 @@ local function on_gui_checked_state_changed(event)
         end
         container.mode = 2
         container.linked_to = nil
-        container.link_id = nil
+        container.link_id = container.chest.link_id
         container.chest.minable_flag = true
         container.chest.get_inventory(defines.inventory.chest).set_bar(1)
         refresh_main_frame({ unit_number = unit_number, player = player })
@@ -1121,20 +1137,29 @@ local function on_entity_settings_pasted(event)
     local source_link_id = source.link_id
     local destination_link_id = destination.link_id
 
+    local source_container = fetch_container(source.unit_number)
+    local destination_container = fetch_container(destination.unit_number)
+
     if source_link_id == 99999 or destination_link_id == 99999 then
+        if destination_container and destination_container.link_id then
+            destination.link_id = destination_container.link_id
+        end
         player.print({ 'mtn_v3_linked_chests.chests_with_link_id_99999_are_disabled' }, { color = Color.warning })
         return
     end
 
-    local source_container = fetch_container(source.unit_number)
-    local destination_container = fetch_container(destination.unit_number)
-
     if not source_container then
+        if destination_container and destination_container.link_id then
+            destination.link_id = destination_container.link_id
+        end
         player.print({ 'mtn_v3_linked_chests.the_source_container_was_not_found' }, { color = Color.warning })
         return
     end
 
     if not destination_container then
+        if event.name == defines.events.on_entity_settings_pasted then
+            destination.link_id = 99999
+        end
         return
     end
 
@@ -1302,8 +1327,9 @@ Event.on_nth_tick(10000,
 )
 
 Event.on_nth_tick(
-    120,
-    function ()
+    container_check_interval,
+    function (event)
+        local slot = event.tick / container_check_interval % container_check_slots
         local containers = this.main_containers
         if not containers or not next(containers) then
             return
@@ -1312,7 +1338,7 @@ Event.on_nth_tick(
         local active_surface_index = WPT.get('active_surface_index')
 
         for index, container in pairs(containers) do
-            if container then
+            if container and index % container_check_slots == slot then
                 if container.chest and container.chest.valid then
                     if container.chest.surface.index == active_surface_index and not container.icw then
                         if not WPT.locomotive.is_around_train(container.chest) then
@@ -1336,7 +1362,7 @@ Event.on_nth_tick(
                     end
                 end
                 if not container.chest or not container.chest.valid then
-                    containers[index] = nil
+                    remove_chest(index)
                 end
             end
             ::continue::
@@ -1615,16 +1641,15 @@ function Public.pre_reset()
 
     this.pre_reset_run = true
 
-    local iter = 1
-    for i = 1, 500 do
-        Task.set_timeout_in_ticks(iter, create_clear_chest_token, { link_id = i })
-        iter = iter + 1
+    local last_link_id = math.max(500, this.uid_counter or 0)
+    for i = 1, last_link_id do
+        Task.set_timeout_in_ticks(math.ceil(i * 500 / last_link_id), create_clear_chest_token, { link_id = i })
     end
 
     local surface = game.get_surface(surface_index)
     if surface and surface.valid then
         local ents = surface.find_entities_filtered { name = 'linked-chest' }
-        iter = 1
+        local iter = 1
         if ents and next(ents) then
             for _, e in pairs(ents) do
                 Task.set_timeout_in_ticks(iter, clear_chest_token, { entity = e })

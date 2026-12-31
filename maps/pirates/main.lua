@@ -30,6 +30,7 @@ local BottomFrame = require('utils.gui.bottom_frame')
 local Autostash = require('modules.autostash')
 local Misc = require('utils.commands.misc')
 local AntiGrief = require('utils.antigrief')
+local ScenarioRegistry = require('utils.scenario_registry')
 require('modules.inserter_drops_pickup')
 local PiratesApiOnTick = require('maps.pirates.api_on_tick')
 local ClassPiratesApiOnTick = require('maps.pirates.roles.tick_functions')
@@ -130,6 +131,8 @@ local function on_init()
 end
 
 local event = require('utils.event')
+ScenarioRegistry.set_scenario('Pirate_Ship')
+
 event.on_init(on_init)
 
 local function crew_tick()

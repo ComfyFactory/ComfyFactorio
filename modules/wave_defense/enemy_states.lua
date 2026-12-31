@@ -423,12 +423,18 @@ local function on_wave_created(event)
     this.settings.wave_number = wave_number
 
     if wave_number % 50 == 0 then
+        local enemy = game.forces.enemy
+        enemy.set_gun_speed_modifier('melee', enemy.get_gun_speed_modifier('melee') + 0.05)
+        enemy.set_gun_speed_modifier('biological', enemy.get_gun_speed_modifier('biological') + 0.1)
+
         local state = Public.get_any()
         if state then
             local old = state:get_melee_speed()
             state:set_attack_speed(old + 0.05)
         end
-    elseif wave_number % 100 == 0 then
+    end
+
+    if wave_number % 100 == 0 then
         Public.enemy_weapon_damage('aggressors')
         Public.enemy_weapon_damage('aggressors_frenzy')
     end
@@ -1242,7 +1248,7 @@ function Public._esp:work(tick)
     end
 
     if self.go_havoc and self.clear_go_havoc > tick then
-        if tick < self.proj_int then
+        if tick > self.proj_int then
             self:fire_projectile()
             self.proj_int = tick + 120
         end

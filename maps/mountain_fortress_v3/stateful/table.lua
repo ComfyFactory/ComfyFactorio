@@ -15,8 +15,8 @@ local RPG = require 'modules.rpg.table'
 local Beam = require 'modules.render_beam'
 local Discord = require 'utils.discord'
 local Difficulty = require 'modules.difficulty_vote_by_amount'
-local ICW = require 'maps.mountain_fortress_v3.icw.table'
 local Math = require 'utils.math.math'
+local BiterHealthBooster = require 'modules.biter_health_booster_v2'
 
 local this =
 {
@@ -41,6 +41,11 @@ local season_keys =
     development_modded = { current = 'mtn_v3_dev_modded', previous = 'mtn_v3_modded_previous_dev' }
 }
 local season_load_timeout = 300
+local objectives_version = 4
+local max_relaxed_losses = 3
+local relaxed_fields = { expected = true, required = true, count = true, groups = true, load = true, players = true }
+local extra_objectives = {}
+local extra_objectives_by_name = {}
 local send_ping_to_channel = Discord.channel_names.mtn_channel
 local minerals_lookup_table = {}
 local enemies_lookup_table = {}
@@ -67,15 +72,6 @@ Global.register(
         enemies_lookup_table = tbl
     end
 )
-
-Public.quality_size =
-{
-    ['normal'] = 40,
-    ['uncommon'] = 45,
-    ['rare'] = 50,
-    ['epic'] = 55,
-    ['legendary'] = 60
-}
 
 local damage_types = { 'physical', 'explosion', 'laser' }
 
@@ -420,23 +416,39 @@ local empty_token =
         end
     )
 
+-- Shared by the objective and its 25/50/75 % steps, so both count the same things.
+function Public.get_objective_kill_count()
+    if not enemies_lookup_table or not next(enemies_lookup_table) then
+        Public.create_enemies_lookup_table()
+    end
+
+    local count = 0
+    for name, entity_count in pairs(game.forces.player.get_kill_count_statistics(Public.get_planet()).input_counts) do
+        if enemies_lookup_table[name] then
+            count = count + entity_count
+        end
+    end
+    return count
+end
+
+function Public.get_objective_minerals_count()
+    if not minerals_lookup_table or not next(minerals_lookup_table) then
+        Public.create_minerals_lookup_table()
+    end
+
+    local count = 0
+    for name, entity_count in pairs(game.forces.player.get_entity_build_count_statistics(Public.get_planet()).output_counts) do
+        if minerals_lookup_table[name] then
+            count = count + entity_count
+        end
+    end
+    return count
+end
+
 local killed_enemies_token =
     Task.register(
         function ()
-            local force = game.forces.player
-            local starting_planet = Public.get_planet()
-
-            if not enemies_lookup_table or not next(enemies_lookup_table) then
-                Public.create_enemies_lookup_table()
-            end
-
-            local actual = 0
-            for name, entity_count in pairs(force.get_kill_count_statistics(starting_planet).input_counts) do
-                if enemies_lookup_table[name] then
-                    actual = actual + entity_count
-                end
-            end
-
+            local actual = Public.get_objective_kill_count()
             local expected = this.objectives.killed_enemies
             if actual >= expected then
                 return true, { 'stateful.enemies_killed' }, { 'stateful.done', format_number(expected, true), format_number(expected, true) }, { 'stateful.generic_tooltip' }, { 'stateful.tooltip_completed' }
@@ -446,16 +458,16 @@ local killed_enemies_token =
         end
     )
 
-local killed_enemies_type_token =
+local damage_dealt_type_token =
     Task.register(
         function ()
-            local actual = this.objectives.killed_enemies_type.actual
-            local expected = this.objectives.killed_enemies_type.expected
+            local actual = BiterHealthBooster.get_damage_dealt(this.objectives.damage_dealt_type.damage_type)
+            local expected = this.objectives.damage_dealt_type.expected
             if actual >= expected then
-                return true, { 'stateful.enemies_killed_type', this.objectives.killed_enemies_type.damage_type }, { 'stateful.done', format_number(expected, true), format_number(expected, true) }, { 'stateful.generic_tooltip' }, { 'stateful.tooltip_completed' }
+                return true, { 'stateful.damage_dealt_type', this.objectives.damage_dealt_type.damage_type }, { 'stateful.done', format_number(expected, true), format_number(expected, true) }, { 'stateful.generic_tooltip' }, { 'stateful.tooltip_completed' }
             end
 
-            return false, { 'stateful.enemies_killed_type', this.objectives.killed_enemies_type.damage_type }, { 'stateful.not_done', format_number(actual, true), format_number(expected, true) }, { 'stateful.generic_tooltip' },
+            return false, { 'stateful.damage_dealt_type', this.objectives.damage_dealt_type.damage_type }, { 'stateful.not_done', format_number(actual, true), format_number(expected, true) }, { 'stateful.generic_tooltip' },
                 {
                     'stateful.tooltip_not_completed'
                 }
@@ -570,21 +582,7 @@ local locomotive_market_coins_spent_token =
 local minerals_farmed_token =
     Task.register(
         function ()
-            local force = game.forces.player
-            local starting_planet = Public.get_planet()
-
-            if not minerals_lookup_table or not next(minerals_lookup_table) then
-                Public.create_minerals_lookup_table()
-            end
-
-            local count = 0
-            for name, entity_count in pairs(force.get_entity_build_count_statistics(starting_planet).output_counts) do
-                if minerals_lookup_table[name] then
-                    count = count + entity_count
-                end
-            end
-
-            local actual = count
+            local actual = Public.get_objective_minerals_count()
             local expected = this.objectives.minerals_farmed
             if actual >= expected then
                 return true, { 'stateful.minerals_mined' }, { 'stateful.done', format_number(expected, true), format_number(expected, true) }, { 'stateful.generic_tooltip' }, { 'stateful.tooltip_completed' }
@@ -660,56 +658,56 @@ end
 local function get_random_items()
     local basic =
     {
-        { 'copper-cable', scale(3000000, 120000000) },
-        { 'copper-plate', scale(1500000, 60000000) },
-        { 'electronic-circuit', scale(1000000, 40000000) },
-        { 'iron-gear-wheel', scale(150000, 6000000) },
-        { 'iron-plate', scale(2000000, 80000000) },
-        { 'iron-stick', scale(75000, 3000000) },
-        { 'steel-plate', scale(200000, 8000000) }
+        { 'copper-cable', scale(2000000, 40000000) },
+        { 'copper-plate', scale(1500000, 30000000) },
+        { 'electronic-circuit', scale(500000, 10000000) },
+        { 'iron-gear-wheel', scale(500000, 10000000) },
+        { 'iron-plate', scale(1500000, 30000000) },
+        { 'iron-stick', scale(1000000, 20000000) },
+        { 'steel-plate', scale(200000, 4000000) }
     }
     local supplies =
     {
-        { 'explosives', scale(150000, 6000000) },
-        { 'rocket', scale(25000, 1000000) },
-        { 'explosive-rocket', scale(25000, 1000000) },
-        { 'slowdown-capsule', scale(10000, 400000) },
-        { 'laser-turret', scale(3000, 120000) },
-        { 'stone-wall', scale(20000, 800000) },
-        { 'uranium-rounds-magazine', scale(4000, 160000) },
-        { 'explosive-uranium-cannon-shell', scale(3000, 120000) },
-        { 'distractor-capsule', scale(1500, 60000) },
-        { 'cluster-grenade', scale(4000, 160000) },
-        { 'repair-pack', scale(10000, 400000) },
-        { 'piercing-rounds-magazine', scale(20000, 800000) },
-        { 'transport-belt', scale(30000, 1200000) },
-        { 'inserter', scale(10000, 400000) },
-        { 'small-lamp', scale(5000, 200000) }
+        { 'explosives', scale(200000, 4000000) },
+        { 'rocket', scale(60000, 1200000) },
+        { 'explosive-rocket', scale(40000, 800000) },
+        { 'slowdown-capsule', scale(10000, 200000) },
+        { 'laser-turret', scale(1200, 24000) },
+        { 'stone-wall', scale(20000, 400000) },
+        { 'uranium-rounds-magazine', scale(8000, 160000) },
+        { 'explosive-uranium-cannon-shell', scale(6000, 120000) },
+        { 'distractor-capsule', scale(1200, 24000) },
+        { 'cluster-grenade', scale(1500, 30000) },
+        { 'repair-pack', scale(25000, 500000) },
+        { 'piercing-rounds-magazine', scale(25000, 500000) },
+        { 'transport-belt', scale(120000, 2400000) },
+        { 'inserter', scale(35000, 700000) },
+        { 'small-lamp', scale(35000, 700000) }
     }
     local advanced =
     {
-        { 'advanced-circuit', scale(225000, 9000000) },
-        { 'electric-engine-unit', scale(10000, 400000) },
-        { 'engine-unit', scale(20000, 800000) },
-        { 'processing-unit', scale(40000, 1600000) },
-        { 'accumulator', scale(5000, 200000) },
-        { 'refined-concrete', scale(15000, 600000) },
-        { 'uranium-fuel-cell', scale(2500, 100000) }
+        { 'advanced-circuit', scale(70000, 1400000) },
+        { 'electric-engine-unit', scale(30000, 600000) },
+        { 'engine-unit', scale(50000, 1000000) },
+        { 'processing-unit', scale(10000, 200000) },
+        { 'accumulator', scale(30000, 600000) },
+        { 'refined-concrete', scale(150000, 3000000) },
+        { 'uranium-fuel-cell', scale(10000, 200000) }
     }
 
     if Public.is_modded_pt2 then
-        table.insert(basic, { 'lithium', scale(5000, 80000000) })
-        table.insert(basic, { 'lithium-plate', scale(1000, 80000000) })
-        table.insert(basic, { 'carbon', scale(100, 500000) })
-        table.insert(advanced, { 'carbon-fiber', scale(1000, 80000000) })
-        table.insert(advanced, { 'tungsten-carbide', scale(100, 500000) })
-        table.insert(advanced, { 'tungsten-plate', scale(100, 500000) })
-        table.insert(advanced, { 'holmium-plate', scale(100, 500000) })
-        table.insert(advanced, { 'supercapacitor', scale(50, 500000) })
-        table.insert(advanced, { 'superconductor', scale(50, 500000) })
-        table.insert(supplies, { 'turbo-splitter', scale(50, 500000) })
-        table.insert(supplies, { 'turbo-transport-belt', scale(50, 500000) })
-        table.insert(supplies, { 'turbo-underground-belt', scale(50, 500000) })
+        table.insert(basic, { 'lithium', scale(5000, 100000) })
+        table.insert(basic, { 'lithium-plate', scale(5000, 100000) })
+        table.insert(basic, { 'carbon', scale(20000, 400000) })
+        table.insert(advanced, { 'carbon-fiber', scale(1000, 20000) })
+        table.insert(advanced, { 'tungsten-carbide', scale(3000, 60000) })
+        table.insert(advanced, { 'tungsten-plate', scale(2000, 40000) })
+        table.insert(advanced, { 'holmium-plate', scale(10000, 200000) })
+        table.insert(advanced, { 'supercapacitor', scale(1500, 30000) })
+        table.insert(advanced, { 'superconductor', scale(4000, 80000) })
+        table.insert(supplies, { 'turbo-splitter', scale(150, 3000) })
+        table.insert(supplies, { 'turbo-transport-belt', scale(400, 8000) })
+        table.insert(supplies, { 'turbo-underground-belt', scale(100, 2000) })
     end
 
     local container = {}
@@ -729,36 +727,36 @@ end
 local function get_random_item()
     local items =
     {
-        { 'efficiency-module', scale(1000, 400000) },
-        { 'productivity-module', scale(10000, 400000) },
-        { 'speed-module', scale(10000, 400000) },
-        { 'efficiency-module-2', scale(200, 100000) },
-        { 'productivity-module-2', scale(1000, 100000) },
-        { 'speed-module-2', scale(1000, 100000) },
-        { 'efficiency-module-3', scale(50, 30000) },
-        { 'productivity-module-3', scale(500, 30000) },
-        { 'speed-module-3', scale(500, 30000) },
-        { 'automation-science-pack', scale(1000, 400000) },
-        { 'logistic-science-pack', scale(1000, 400000) },
-        { 'military-science-pack', scale(1000, 400000) },
-        { 'chemical-science-pack', scale(1000, 400000) },
-        { 'production-science-pack', scale(1000, 400000) },
-        { 'utility-science-pack', scale(1000, 400000) },
+        { 'efficiency-module', scale(7500, 150000) },
+        { 'productivity-module', scale(7500, 150000) },
+        { 'speed-module', scale(7500, 150000) },
+        { 'efficiency-module-2', scale(600, 12000) },
+        { 'productivity-module-2', scale(600, 12000) },
+        { 'speed-module-2', scale(600, 12000) },
+        { 'efficiency-module-3', scale(150, 3000) },
+        { 'productivity-module-3', scale(150, 3000) },
+        { 'speed-module-3', scale(150, 3000) },
+        { 'automation-science-pack', scale(50000, 1000000) },
+        { 'logistic-science-pack', scale(22000, 440000) },
+        { 'military-science-pack', scale(7500, 150000) },
+        { 'chemical-science-pack', scale(7500, 150000) },
+        { 'production-science-pack', scale(2000, 40000) },
+        { 'utility-science-pack', scale(2000, 40000) },
     }
 
     if Public.is_modded_pt2 then
-        table.insert(items, { 'quality-module', scale(100, 30000) })
-        table.insert(items, { 'quality-module-2', scale(100, 30000) })
-        table.insert(items, { 'quality-module-3', scale(100, 30000) })
-        table.insert(items, { 'space-science-pack', scale(1000, 400000) })
-        table.insert(items, { 'metallurgic-science-pack', scale(1000, 400000) })
-        table.insert(items, { 'agricultural-science-pack', scale(1000, 400000) })
-        table.insert(items, { 'electromagnetic-science-pack', scale(1000, 400000) })
-        table.insert(items, { 'cryogenic-science-pack', scale(500, 400000) })
+        table.insert(items, { 'quality-module', scale(7500, 150000) })
+        table.insert(items, { 'quality-module-2', scale(600, 12000) })
+        table.insert(items, { 'quality-module-3', scale(150, 3000) })
+        table.insert(items, { 'space-science-pack', scale(1000, 20000) })
+        table.insert(items, { 'metallurgic-science-pack', scale(1000, 20000) })
+        table.insert(items, { 'agricultural-science-pack', scale(1000, 20000) })
+        table.insert(items, { 'electromagnetic-science-pack', scale(1000, 20000) })
+        table.insert(items, { 'cryogenic-science-pack', scale(500, 10000) })
     end
 
     if this.rounds_survived > 100 then
-        table.insert(items, { 'promethium-science-pack', scale(50, 400000) })
+        table.insert(items, { 'promethium-science-pack', scale(50, 1000) })
     end
 
     shuffle(items)
@@ -823,26 +821,27 @@ end
 
 
 local function get_random_spell()
+    local growth = 1.02
     local items =
     {
-        { 'small-biter', scale(100, 2500, 1.01) },
-        { 'small-spitter', scale(100, 2500, 1.01) },
-        { 'medium-biter', scale(100, 2500, 1.01) },
-        { 'medium-spitter', scale(100, 2500, 1.01) },
-        { 'shotgun-shell', scale(100, 2500, 1.01) },
-        { 'grenade', scale(100, 2500, 1.01) },
-        { 'cluster-grenade', scale(100, 2500, 1.01) },
-        { 'cannon-shell', scale(100, 2500, 1.01) },
-        { 'explosive-cannon-shell', scale(100, 2500, 1.01) },
-        { 'uranium-cannon-shell', scale(100, 2500, 1.01) },
-        { 'rocket', scale(100, 2500, 1.01) },
-        { 'acid-stream-spitter-big', scale(100, 2500, 1.01) },
-        { 'explosives', scale(100, 2500, 1.01) },
-        { 'distractor-capsule', scale(100, 2500, 1.01) },
-        { 'defender-capsule', scale(100, 2500, 1.01) },
-        { 'destroyer-capsule', scale(100, 2500, 1.01) },
-        { 'warp-gate', scale(100, 2500, 1.01) },
-        { 'haste', scale(100, 2500, 1.01) }
+        { 'small-biter', scale(250, 1000, growth) },
+        { 'small-spitter', scale(250, 1000, growth) },
+        { 'medium-biter', scale(200, 800, growth) },
+        { 'medium-spitter', scale(200, 800, growth) },
+        { 'shotgun-shell', scale(200, 800, growth) },
+        { 'grenade', scale(200, 800, growth) },
+        { 'cluster-grenade', scale(100, 400, growth) },
+        { 'cannon-shell', scale(150, 600, growth) },
+        { 'explosive-cannon-shell', scale(150, 600, growth) },
+        { 'uranium-cannon-shell', scale(75, 300, growth) },
+        { 'rocket', scale(150, 600, growth) },
+        { 'acid-stream-spitter-big', scale(40, 160, growth) },
+        { 'explosives', scale(150, 600, growth) },
+        { 'distractor-capsule', scale(100, 400, growth) },
+        { 'defender-capsule', scale(100, 400, growth) },
+        { 'destroyer-capsule', scale(75, 300, growth) },
+        { 'warp-gate', scale(50, 200, growth) },
+        { 'haste', scale(200, 800, growth) }
     }
 
     shuffle(items)
@@ -882,7 +881,7 @@ local function get_random_research_recipe()
         return { name = research_level_list[1], count = 1, research_count = 0 }
     end
 
-    return { name = research_level_list[1], count = scale(2, 9, 1.03), research_count = 0 }
+    return { name = research_level_list[1], count = scale(2, 5, 1.03), research_count = 0 }
 end
 
 local function get_random_objectives()
@@ -890,68 +889,87 @@ local function get_random_objectives()
     {
         {
             name = 'single_item',
+            category = 'production',
             token = empty_token,
             discord = 'Produce item'
         },
         {
             name = 'killed_enemies',
+            category = 'combat',
             token = killed_enemies_token,
             discord = 'Kill enemies'
         },
         {
-            name = 'killed_enemies_type',
-            token = killed_enemies_type_token,
-            discord = 'Kill enemies of a specific type'
+            name = 'damage_dealt_type',
+            category = 'combat',
+            token = damage_dealt_type_token,
+            discord = 'Deal damage of a specific type'
         },
         {
             name = 'handcrafted_items',
+            category = 'production',
             token = handcrafted_items_token,
             discord = 'Craft items'
         },
         {
             name = 'handcrafted_items_any',
+            category = 'production',
             token = handcrafted_items_any_token,
             discord = 'Craft any items'
         },
         {
             name = 'cast_spell',
+            category = 'combat',
             token = cast_spell_token,
             discord = 'Cast a spell'
         },
         {
             name = 'launch_item',
+            category = 'production',
             token = launch_item_token,
             discord = 'Launch an item'
         },
         {
             name = 'cast_spell_any',
+            category = 'combat',
             token = cast_spell_any_token,
             discord = 'Cast any spell'
         },
         {
             name = 'research_level_selection',
+            category = 'production',
             token = research_level_selection_token,
             discord = 'Research a specific technology'
         },
         {
             name = 'locomotive_market_coins_spent',
+            category = 'team',
             token = locomotive_market_coins_spent_token,
             discord = 'Spend coins at the market'
         },
         {
             name = 'minerals_farmed',
+            category = 'team',
             token = minerals_farmed_token,
             discord = 'Mine minerals'
         },
         {
             name = 'rockets_launched',
+            category = 'production',
             token = rockets_launched_token,
             discord = 'Launch rockets'
         }
     }
 
     if prototypes and prototypes.entity and prototypes.entity['mtn-addon-mission-flag-post-medium'] then
-        items[#items + 1] = { name = 'ctf', token = ctf_token, discord = 'Capture the flag' }
+        items[#items + 1] = { name = 'ctf', category = 'team', token = ctf_token, discord = 'Capture the flag' }
+    end
+
+    for index = 1, #extra_objectives do
+        local definition = extra_objectives[index]
+        if not definition.available or definition.available() then
+            items[#items + 1] = { name = definition.name, category = definition.category, token = definition.token, discord = definition.discord }
+        end
     end
 
     shuffle(items)
@@ -968,23 +986,50 @@ local function get_random_objectives()
         return items
     end
 
-    return
+    local avoid = {}
+    for _, name in pairs(this.last_selected_names or {}) do
+        avoid[name] = true
+    end
+
+    local selected =
     {
         {
             name = 'supplies',
             token = empty_token
-        },
-        items[2],
-        items[3],
-        items[4]
+        }
     }
+    local vote_options = {}
+    for _, category in ipairs({ 'combat', 'production', 'team', 'team' }) do
+        local position
+        for index = 1, #items do
+            local item = items[index]
+            if item.category == category then
+                if not avoid[item.name] then
+                    position = index
+                    break
+                end
+                if not position then
+                    position = index
+                end
+            end
+        end
+        if position then
+            local objective = table.remove(items, position)
+            if category == 'team' then
+                vote_options[#vote_options + 1] = objective
+            else
+                selected[#selected + 1] = objective
+            end
+        end
+    end
+
+    return selected, vote_options
 end
 
 local function clear_all_stats()
     this.buffs_collected = {}
     this.permanent_buffs_collected = {}
     this.extra_wagons = 0
-    this.quality_trains = 'normal'
     this.quality_buildings = 'normal'
     local rpg_extra = RPG.get('rpg_extra')
     rpg_extra.difficulty = 0
@@ -1002,10 +1047,6 @@ local function migrate_buffs_generic(saved_buffs)
     end
 
     for index, saved_buff in pairs(saved_buffs) do
-        if saved_buff.name:find('quality_cargo_wagon') then
-            saved_buff.name = saved_buff.name:gsub('quality_cargo_wagon', 'quality_trains')
-        end
-
         if saved_buffs[index].modifier == 'starting_items_1' then
             saved_buffs[index].modifier = 'starting_items'
         end
@@ -1209,8 +1250,6 @@ local function is_quality_tier_buff_obsolete(buff)
     local current
     if buff.name:find('quality_buildings') then
         current = this.quality_buildings or 'normal'
-    elseif buff.modifier == 'quality_trains' or buff.name:find('quality_trains') then
-        current = this.quality_trains or 'normal'
     else
         return false
     end
@@ -1331,10 +1370,7 @@ local function apply_quality_buff(buff, collected_table, limit_types)
         end
     end
 
-    if buff.modifier == 'quality_trains' then
-        this.quality_trains = update_if_higher(this.quality_trains, buff.quality)
-        Server.output_script_data('Setting trains quality to ' .. this.quality_trains)
-    elseif buff.name:find('quality_buildings') then
+    if buff.name:find('quality_buildings') then
         this.quality_buildings = update_if_higher(this.quality_buildings, buff.quality)
         Server.output_script_data('Setting wild buildings quality to ' .. this.quality_buildings)
     end
@@ -1923,6 +1959,43 @@ function Public.reset_win_streak()
     save_season_snapshot(season_snapshot())
 end
 
+function Public.record_round_loss()
+    this.round_lost = true
+end
+
+function Public.scale_objective(setting, limit, factor)
+    return scale(setting, limit, factor)
+end
+
+function Public.register_objective(definition)
+    extra_objectives[#extra_objectives + 1] = definition
+    extra_objectives_by_name[definition.name] = definition
+end
+
+function Public.get_objective_definition(name)
+    return extra_objectives_by_name[name]
+end
+
+function Public.close_objective_vote(index)
+    local vote = this.objective_vote
+    if not vote then
+        return
+    end
+
+    local winner = vote.options[index]
+    this.objective_vote = nil
+    for option_index, option in pairs(vote.options) do
+        if option_index ~= index then
+            this.objectives[option.name] = nil
+            this.objective_base[option.name] = nil
+            this.objective_losses[option.name] = nil
+        end
+    end
+    this.selected_objectives[#this.selected_objectives + 1] = winner
+    this.last_selected_names[#this.last_selected_names + 1] = winner.name
+    return winner
+end
+
 function Public.save_settings_before_reset()
     save_season_snapshot(season_snapshot(), true)
 end
@@ -1947,7 +2020,6 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
 
     this.final_battle = false
     this.extra_wagons = 0
-    this.quality_trains = 'normal'
     this.quality_buildings = 'normal'
     if clear_buffs then
         this.buffs_collected = {}
@@ -1955,6 +2027,18 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
     end
     this.enemies_boosted = false
     this.tasks_required_to_win = 5
+    this.zone1_steps =
+    {
+        mined = false,
+        pickaxe = false,
+        chest = false,
+        wave = false
+    }
+    this.zone1_all_done = false
+    this.zone1_mined = 0
+    this.wave_200_told = false
+    this.objective_steps = {}
+    this.last_zone_chapter = 1
 
     if not this.previous_objectives_time_spent then
         this.previous_objectives_time_spent = {}
@@ -1967,10 +2051,9 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             supplies = get_random_items(),
             single_item = get_random_item(),
             killed_enemies = 10,
-            killed_enemies_type =
+            damage_dealt_type =
             {
-                actual = 0,
-                expected = 10,
+                expected = 1000,
                 damage_type = damage_types[Math.random(1, #damage_types)]
             },
             handcrafted_items =
@@ -2011,13 +2094,56 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             rockets_launched = 1
         }
     else
+        if this.objectives_version ~= objectives_version then
+            this.objectives = nil
+            this.selected_objectives = nil
+            this.objective_vote = nil
+            this.objective_base = nil
+            this.objective_losses = nil
+            this.objectives_version = objectives_version
+        end
+
         if not this.objectives then
             this.objectives = {}
         end
 
-        if not this.selected_objectives then
-            this.selected_objectives = get_random_objectives()
+        this.objective_losses = this.objective_losses or {}
+        this.objective_base = this.objective_base or {}
+        local completed = this.objectives_completed or {}
+        local undecided = {}
+        if this.objective_vote then
+            for _, option in pairs(this.objective_vote.options) do
+                undecided[option.name] = true
+            end
         end
+
+        for name in pairs(this.objectives) do
+            if completed[name] or not this.objective_base[name] then
+                this.objectives[name] = nil
+                this.objective_base[name] = nil
+                this.objective_losses[name] = nil
+            elseif this.round_lost and not undecided[name] then
+                this.objective_losses[name] = Math.min(max_relaxed_losses, (this.objective_losses[name] or 0) + 1)
+            end
+        end
+        this.round_lost = nil
+
+        if not this.selected_objectives then
+            local vote_options
+            this.selected_objectives, vote_options = get_random_objectives()
+            this.objective_vote = vote_options and { options = vote_options } or nil
+            this.last_selected_names = {}
+            for index = 1, #this.selected_objectives do
+                this.last_selected_names[index] = this.selected_objectives[index].name
+            end
+        end
+
+        if this.objective_vote then
+            this.objective_vote.votes = {}
+            this.objective_vote.opens_tick = nil
+            this.objective_vote.closes_tick = nil
+        end
+        this.objective_relief_told = false
 
         if not this.objectives.randomized_zone or (this.objectives_completed ~= nil and this.objectives_completed.randomized_zone) then
             this.objectives.randomized_zone = scale(4, 15, 1.013)
@@ -2029,18 +2155,17 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             this.objectives.single_item = get_random_item()
         end
         if not this.objectives.killed_enemies or (this.objectives_completed ~= nil and this.objectives_completed.killed_enemies) then
-            this.objectives.killed_enemies = scale(25000, 400000, 1.03)
+            this.objectives.killed_enemies = scale(25000, 100000, 1.02)
         end
-        if not this.objectives.killed_enemies_type or (this.objectives_completed ~= nil and this.objectives_completed.killed_enemies_type) then
+        if not this.objectives.damage_dealt_type or (this.objectives_completed ~= nil and this.objectives_completed.damage_dealt_type) then
             local damage_type = damage_types[Math.random(1, #damage_types)]
-            local scale_value = scale(10000, 400000, 1.03)
+            local scale_value = scale(10000000, 400000000, 1.03)
             if damage_type == 'explosion' then
-                scale_value = scale(10000, 50000, 1.03)
+                scale_value = scale(10000000, 50000000, 1.03)
             end
 
-            this.objectives.killed_enemies_type =
+            this.objectives.damage_dealt_type =
             {
-                actual = 0,
                 expected = scale_value,
                 damage_type = damage_type
             }
@@ -2059,7 +2184,7 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             this.objectives.handcrafted_items_any =
             {
                 actual = 0,
-                expected = scale(50000, 4000000, 1.04),
+                expected = scale(50000, 200000, 1.02),
                 name = 'Any',
                 quality = 'normal'
             }
@@ -2077,7 +2202,7 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             this.objectives.cast_spell_any =
             {
                 actual = 0,
-                expected = scale(100, 1000),
+                expected = scale(250, 1000, 1.02),
                 name = 'Any'
             }
         end
@@ -2085,7 +2210,7 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             this.objectives.launch_item =
             {
                 actual = 0,
-                expected = scale(1, 500),
+                expected = scale(5, 20, 1.02),
                 name = 'raw-fish'
             }
         end
@@ -2096,14 +2221,58 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             this.objectives.locomotive_market_coins_spent =
             {
                 spent = 0,
-                required = scale(50000, nil, 1.02)
+                required = scale(50000, 200000, 1.02)
             }
         end
         if not this.objectives.minerals_farmed or (this.objectives_completed ~= nil and this.objectives_completed.minerals_farmed) then
-            this.objectives.minerals_farmed = scale(25000, 250000, 1.02)
+            this.objectives.minerals_farmed = scale(25000, 100000, 1.02)
         end
         if not this.objectives.rockets_launched or (this.objectives_completed ~= nil and this.objectives_completed.rockets_launched) then
-            this.objectives.rockets_launched = scale(10, 700, 1.02)
+            this.objectives.rockets_launched = scale(10, 40, 1.02)
+        end
+        if not this.objectives.ctf then
+            this.objectives.ctf =
+            {
+                actual = 0,
+                expected = Math.min(10, 3 + Math.max(0, Math.floor(tonumber(this.rounds_survived) or 0)))
+            }
+        end
+        for index = 1, #extra_objectives do
+            local definition = extra_objectives[index]
+            if not this.objectives[definition.name] then
+                this.objectives[definition.name] = definition.create()
+            end
+        end
+
+        for name, objective in pairs(this.objectives) do
+            if not this.objective_base[name] then
+                this.objective_base[name] = deep_copy(objective)
+            end
+            local relaxed = this.objective_base[name]
+            if type(relaxed) == 'table' then
+                relaxed = deep_copy(relaxed)
+            end
+
+            local losses = this.objective_losses[name] or 0
+            local percent = 100 - Math.min(losses, max_relaxed_losses) * 10
+            if percent < 100 then
+                if type(relaxed) == 'number' then
+                    relaxed = Math.max(1, Math.ceil(relaxed * percent / 100))
+                else
+                    local remaining = { relaxed }
+                    while #remaining > 0 do
+                        local fields = table.remove(remaining)
+                        for key, value in pairs(fields) do
+                            if type(value) == 'table' then
+                                remaining[#remaining + 1] = value
+                            elseif type(value) == 'number' and relaxed_fields[key] then
+                                fields[key] = Math.max(1, Math.ceil(value * percent / 100))
+                            end
+                        end
+                    end
+                end
+            end
+            this.objectives[name] = relaxed
         end
     end
 
@@ -2124,7 +2293,6 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
     this.objectives.handcrafted_items_any.actual = 0
     this.objectives.cast_spell.actual = 0
     this.objectives.cast_spell_any.actual = 0
-    this.objectives.killed_enemies_type.actual = 0
     this.objectives.launch_item.actual = 0
     this.objectives.research_level_selection.research_count = 0
     this.objectives.locomotive_market_coins_spent.spent = 0
@@ -2134,40 +2302,10 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
         this.previous_objectives_time_spent[#this.previous_objectives_time_spent + 1] = this.objectives_time_spent
     end
 
-    this.stateful_spawn_points =
-    {
-        { { x = -205, y = -37 }, { x = 195, y = 37 } },
-        { { x = -205, y = -112 }, { x = 195, y = 112 } },
-        { { x = -205, y = -146 }, { x = 195, y = 146 } },
-        { { x = -205, y = -112 }, { x = 195, y = 112 } },
-        { { x = -205, y = -72 }, { x = 195, y = 72 } },
-        { { x = -205, y = -146 }, { x = 195, y = 146 } },
-        { { x = -205, y = -37 }, { x = 195, y = 37 } },
-        { { x = -205, y = -5 }, { x = 195, y = 5 } },
-        { { x = -205, y = -23 }, { x = 195, y = 23 } },
-        { { x = -205, y = -5 }, { x = 195, y = 5 } },
-        { { x = -205, y = -72 }, { x = 195, y = 72 } },
-        { { x = -205, y = -23 }, { x = 195, y = 23 } },
-        { { x = -205, y = -54 }, { x = 195, y = 54 } },
-        { { x = -205, y = -80 }, { x = 195, y = 80 } },
-        { { x = -205, y = -54 }, { x = 195, y = 54 } },
-        { { x = -205, y = -80 }, { x = 195, y = 80 } },
-        { { x = -205, y = -103 }, { x = 195, y = 103 } },
-        { { x = -205, y = -150 }, { x = 195, y = 150 } },
-        { { x = -205, y = -103 }, { x = 195, y = 103 } },
-        { { x = -205, y = -150 }, { x = 195, y = 150 } }
-    }
-
     this.objectives_time_spent = {}
     this.objectives_completed_count = 0
     this.bonus_objectives = nil
     this.flag_deliveries = { actual = 0, deliveries = {} }
-    this.objectives.ctf =
-    {
-        actual = 0,
-        expected = Math.min(10, 3 + Math.max(0, Math.floor(tonumber(this.rounds_survived) or 0)))
-    }
-
     this.collection =
     {
         clear_rocks = nil,
@@ -2176,6 +2314,7 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
         final_arena_disabled = false
     }
     this.stateful_locomotive_migrated = false
+    this.moved_all_players = false
     this.force_chunk = true
 
     local Diff = Difficulty.get()
@@ -2199,6 +2338,18 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
             t[objective.name] = this.objectives[objective.name]
         end
     end
+    if this.objective_vote then
+        for _, option in pairs(this.objective_vote.options) do
+            t[option.name] = this.objectives[option.name]
+        end
+    end
+
+    for name in pairs(this.objective_base or {}) do
+        if not t[name] then
+            this.objective_base[name] = nil
+            this.objective_losses[name] = nil
+        end
+    end
 
     this.objectives = t
     clear_all_stats()
@@ -2208,22 +2359,6 @@ function Public.reset_stateful(refresh_gui, clear_buffs)
     if refresh_gui then
         Public.refresh_frames()
     end
-
-
-
-    local quality_train = this.quality_trains
-
-    local forced_locomotive_size = Public.get('forced_locomotive_size')
-    if forced_locomotive_size then
-        quality_train = 'legendary'
-    end
-
-    ICW.set('wagon_areas',
-        {
-            ['cargo-wagon'] = { left_top = { x = -Public.quality_size[quality_train], y = 0 }, right_bottom = { x = Public.quality_size[quality_train], y = 100 } },
-            ['fluid-wagon'] = { left_top = { x = -Public.quality_size[quality_train], y = 0 }, right_bottom = { x = Public.quality_size[quality_train], y = 100 } },
-            ['locomotive'] = { left_top = { x = -Public.quality_size[quality_train], y = 0 }, right_bottom = { x = Public.quality_size[quality_train], y = 100 } }
-        })
 end
 
 function Public.move_all_players()
@@ -2277,24 +2412,12 @@ function Public.create_enemies_lookup_table()
     end
 end
 
-function Public.set_final_battle()
-    if this.final_battle then
-        return
-    end
-
-    local es_settings = WD.get_es('settings')
-    WD.set_es('final_battle', true)
-    es_settings.final_battle = true
-    es_settings.force_name = 'aggressors_frenzy'
-    Public.set('final_battle', true)
-end
-
 function Public.allocate()
     local moved_all_players = Public.get_stateful('moved_all_players')
     if not moved_all_players then
         Task.set_timeout_in_ticks(10, move_all_players_token, {})
 
-        Beam.new_valid_targets({ 'wall', 'turret', 'furnace', 'gate' })
+        Beam.new_valid_targets({ 'wall', 'ammo-turret', 'electric-turret', 'fluid-turret', 'artillery-turret', 'furnace', 'gate' })
 
         Public.set_stateful('moved_all_players', true)
 

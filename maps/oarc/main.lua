@@ -33,6 +33,7 @@ local Surface = require 'utils.surface'
 local SS = require 'maps.oarc.separate_spawns'
 local Alert = require 'utils.alert'
 local MT = require 'maps.oarc.table'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local ChunkCleaner = require 'utils.chunk_removal'
 local HD = require 'modules.hidden_dimension.table'
 local Worms = require 'modules.surrounded_by_worms'
@@ -138,6 +139,8 @@ local function on_start()
     end
     this.vanillaSpawns = Utils.shuffle(this.vanillaSpawns)
 end
+ScenarioRegistry.set_scenario('Oarc')
+
 Event.on_init(on_start)
 
 Event.add(

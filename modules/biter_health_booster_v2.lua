@@ -95,6 +95,13 @@ local entity_types =
     ['unit-spawner'] = true
 }
 
+local damage_tracking_force = 'player'
+local damage_tracking_types =
+{
+    ['unit'] = true,
+    ['turret'] = true
+}
+
 local remove_unit_token =
     Token.register(
         function (data)
@@ -179,42 +186,48 @@ local function create_entity_radius(surface, name, source, target)
 end
 
 local function clean_table()
-    local units_to_delete = {}
+    local units = this.biter_health_boost_units
 
-    --Mark all health boost entries for deletion
-    for key, _ in pairs(this.biter_health_boost_units) do
-        units_to_delete[key] = true
-    end
-
-    --Remove valid health boost entries from deletion
-    local validTypes = {}
-    for k, v in pairs(entity_types) do
-        if v then
-            insert(validTypes, k)
+    local missing_unit = false
+    for _, health_pool in pairs(units) do
+        if not health_pool[4] then
+            missing_unit = true
+            break
         end
     end
 
-    for name, enabled in pairs(this.active_surfaces) do
-        local surface = game.surfaces[name]
-        if surface and surface.valid and enabled then
-            for _, unit in pairs(surface.find_entities_filtered({ type = validTypes })) do
-                units_to_delete[unit.unit_number] = nil
+    if missing_unit then
+        local valid_types = {}
+        for entity_type in pairs(entity_types) do
+            insert(valid_types, entity_type)
+        end
+
+        local surfaces = {}
+        for name, enabled in pairs(this.active_surfaces) do
+            if enabled then
+                insert(surfaces, name)
+            end
+        end
+        insert(surfaces, this.active_surface)
+
+        for _, name in pairs(surfaces) do
+            local surface = game.surfaces[name]
+            if surface and surface.valid then
+                for _, unit in pairs(surface.find_entities_filtered({ type = valid_types })) do
+                    local health_pool = units[unit.unit_number]
+                    if health_pool then
+                        health_pool[4] = unit
+                    end
+                end
             end
         end
     end
 
-    local surface = game.surfaces[this.active_surface]
-    if not (surface and surface.valid) then
-        return
-    end
-
-    for _, unit in pairs(surface.find_entities_filtered({ type = validTypes })) do
-        units_to_delete[unit.unit_number] = nil
-    end
-
-    --Remove abandoned health boost entries
-    for key, _ in pairs(units_to_delete) do
-        this.biter_health_boost_units[key] = nil
+    for unit_number, health_pool in pairs(units) do
+        local unit = health_pool[4]
+        if not unit or not unit.valid then
+            units[unit_number] = nil
+        end
     end
 end
 
@@ -276,6 +289,26 @@ local function extra_projectiles(cause, target)
     end
 end
 
+function Public.add_damage_dealt(entity, force, damage_type, amount, remaining_health)
+    local damage_dealt = this.damage_dealt
+    if not damage_dealt then
+        return
+    end
+    if not damage_tracking_types[entity.type] then
+        return
+    end
+    if not force or force.name ~= damage_tracking_force or entity.force.name == damage_tracking_force then
+        return
+    end
+
+    local dealt = Math.min(amount, remaining_health)
+    if dealt <= 0 then
+        return
+    end
+
+    damage_dealt[damage_type] = (damage_dealt[damage_type] or 0) + dealt
+end
+
 ---@param event EventData.on_entity_damaged
 local function on_entity_damaged(event)
     if not this.enabled then
@@ -334,6 +367,15 @@ local function on_entity_damaged(event)
             Public.add_unit(biter, this.biter_health_boost)
         end
         health_pool = this.biter_health_boost_units[unit_number]
+    end
+
+    if this.damage_dealt and event.damage_type then
+        local remaining_health = health_pool and health_pool[1] or biter.max_health
+        Public.add_damage_dealt(biter, event.force, event.damage_type.name, damage, remaining_health)
+        local source = event.source or cause
+        if source and source.valid and source.type == 'land-mine' then
+            Public.add_damage_dealt(biter, event.force, 'land-mine', damage, remaining_health)
+        end
     end
 
     if not health_pool then
@@ -459,6 +501,7 @@ function Public.reset_table()
     this.acid_nova = false
     this.boss_spawns_projectiles = false
     this.enable_boss_loot = false
+    this.damage_dealt = nil
 end
 
 --- Use this function to add a new unit that has extra health
@@ -476,7 +519,8 @@ function Public.add_unit(unit, health_multiplier)
     {
         health,
         xp_modifier,
-        { max_health = health }
+        { max_health = health },
+        unit
     }
 
     check_clear_table()
@@ -499,7 +543,8 @@ function Public.add_boss_unit(unit, health_multiplier, health_bar_size)
     {
         health,
         xp_modifier,
-        { max_health = health, healthbar_id = create_boss_healthbar(unit, health_bar_size) }
+        { max_health = health, healthbar_id = create_boss_healthbar(unit, health_bar_size) },
+        unit
     }
 
     check_clear_table()
@@ -587,6 +632,20 @@ function Public.enable_randomize_stun_and_slowdown_sticker(boolean)
     this.randomize_stun_and_slowdown_sticker = boolean or false
 
     return this.randomize_stun_and_slowdown_sticker
+end
+
+function Public.enable_damage_tracking(boolean)
+    Server.output_script_data('Biter Health Booster damage tracking is now: ' .. tostring(boolean))
+    this.damage_dealt = boolean and {} or nil
+end
+
+function Public.is_boss_unit(unit_number)
+    local health_pool = this.biter_health_boost_units[unit_number]
+    return health_pool ~= nil and health_pool[3] ~= nil and health_pool[3].healthbar_id ~= nil
+end
+
+function Public.get_damage_dealt(damage_type)
+    return Math.floor(this.damage_dealt and this.damage_dealt[damage_type] or 0)
 end
 
 --- Enables or disables the module.

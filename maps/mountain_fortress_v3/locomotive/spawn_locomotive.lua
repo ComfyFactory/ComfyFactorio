@@ -2,23 +2,33 @@ local Public = require 'maps.mountain_fortress_v3.table'
 local Orient = require 'maps.mountain_fortress_v3.orientation'
 local ICW = require 'maps.mountain_fortress_v3.icw.main'
 local Task = require 'utils.task_token'
--- local MapFunctions = require 'utils.tools.map_functions'
+local MapFunctions = require 'utils.tools.map_functions'
 local Event = require 'utils.event'
 local Server = require 'utils.server'
 local Math = require 'utils.math.math'
 
--- local random_tiles =
--- {
---     'black-refined-concrete',
---     'refined-concrete',
---     'refined-hazard-concrete-left',
---     'refined-hazard-concrete-right',
---     'brown-refined-concrete',
---     'blue-refined-concrete',
---     'red-refined-concrete',
---     'yellow-refined-concrete',
---     'concrete',
--- }
+local random_tiles =
+{
+    'black-refined-concrete',
+    'refined-concrete',
+    'refined-hazard-concrete-left',
+    'refined-hazard-concrete-right',
+    'brown-refined-concrete',
+    'blue-refined-concrete',
+    'red-refined-concrete',
+    'yellow-refined-concrete',
+    'concrete',
+}
+
+local locomotive_colors =
+{
+    { 72, 84, 96 },
+    { 78, 88, 70 },
+    { 98, 82, 66 },
+    { 96, 66, 64 },
+    { 74, 74, 76 },
+    { 66, 88, 88 }
+}
 
 local function initial_cargo_boxes()
     return
@@ -83,21 +93,21 @@ local function initial_cargo_boxes()
     }
 end
 
--- local place_tiles_token =
---     Task.register(
---         function (event)
---             local surface = event.surface
---             if not surface or not surface.valid then
---                 return
---             end
---             local position = event.position
---             if not position then
---                 return
---             end
+local place_tiles_token =
+    Task.register(
+        function (event)
+            local surface = event.surface
+            if not surface or not surface.valid then
+                return
+            end
+            local position = event.position
+            if not position then
+                return
+            end
 
---             MapFunctions.draw_noise_tile_circle(position, random_tiles[Math.random(1, #random_tiles)], surface, 22)
---         end
---     )
+            MapFunctions.draw_noise_tile_circle(position, random_tiles[Math.random(1, #random_tiles)], surface, 22)
+        end
+    )
 
 local set_loco_cargo =
     Task.register(
@@ -168,16 +178,11 @@ local set_loco_cargo =
 function Public.locomotive_spawn(surface, position, reversed)
     local this = Public.get()
     local extra_wagons = Public.get_stateful('extra_wagons')
-    local stateful = Public.get_stateful()
     local rail_dir = Orient.rail_direction()
     local loco_dir = Orient.loco_direction()
 
     if not extra_wagons then
         extra_wagons = 0
-    end
-
-    if not stateful.quality_trains then
-        stateful.quality_trains = 'normal'
     end
 
     if reversed then
@@ -197,12 +202,12 @@ function Public.locomotive_spawn(surface, position, reversed)
         local rail_pos = Orient.offset(position, 0, d)
         surface.create_entity({ name = 'straight-rail', position = rail_pos, force = 'player', direction = rail_dir })
     end
-    this.locomotive = surface.create_entity({ name = 'locomotive', position = Orient.offset(position, 0, -3), force = 'player', direction = loco_dir, quality = stateful.quality_trains })
+    this.locomotive = surface.create_entity({ name = 'locomotive', position = Orient.offset(position, 0, -3), force = 'player', direction = loco_dir })
     if this.locomotive and this.locomotive.valid then
         this.locomotive.get_inventory(defines.inventory.fuel).insert({ name = 'wood', count = 100 })
     end
 
-    this.locomotive_cargo = surface.create_entity({ name = 'cargo-wagon', position = Orient.offset(position, 0, 3), force = 'player', direction = loco_dir, quality = stateful.quality_trains })
+    this.locomotive_cargo = surface.create_entity({ name = 'cargo-wagon', position = Orient.offset(position, 0, 3), force = 'player', direction = loco_dir })
     if not (this.locomotive and this.locomotive.valid and this.locomotive_cargo and this.locomotive_cargo.valid) then
         if this.locomotive and this.locomotive.valid then this.locomotive.destroy() end
         if this.locomotive_cargo and this.locomotive_cargo.valid then this.locomotive_cargo.destroy() end
@@ -266,7 +271,7 @@ function Public.locomotive_spawn(surface, position, reversed)
         )
     end
 
-    this.locomotive.color = { Math.random(2, 255), Math.random(60, 255), Math.random(60, 255) }
+    this.locomotive.color = locomotive_colors[Math.random(1, #locomotive_colors)]
     this.locomotive.minable_flag = false
     this.locomotive_cargo.minable_flag = false
     this.locomotive_cargo.operable = true
@@ -307,7 +312,7 @@ function Public.locomotive_spawn(surface, position, reversed)
 
         for _ = 1, extra_wagons do
             local wagon_name = Math.random(1, 100) <= 30 and 'fluid-wagon' or 'cargo-wagon'
-            local new_wagon = surface.create_entity({ name = wagon_name, position = new_position, force = 'player', direction = loco_dir, quality = stateful.quality_trains })
+            local new_wagon = surface.create_entity({ name = wagon_name, position = new_position, force = 'player', direction = loco_dir })
             if new_wagon and new_wagon.valid then
                 new_wagon.minable_flag = false
                 new_wagon.operable = true
@@ -325,7 +330,7 @@ function Public.locomotive_spawn(surface, position, reversed)
     end
 
     Task.set_timeout_in_ticks(50, set_loco_cargo, data)
-    -- Task.set_timeout_in_ticks(500, place_tiles_token, { surface = surface, position = position })
+    Task.set_timeout_in_ticks(500, place_tiles_token, { surface = surface, position = position })
 
     game.forces.player.set_spawn_position(Orient.offset(this.locomotive.position, -5, 0), locomotive.surface)
 end

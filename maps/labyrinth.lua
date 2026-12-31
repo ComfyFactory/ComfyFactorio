@@ -12,6 +12,7 @@ require 'modules.satellite_score'
 
 local Event = require 'utils.event'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Global = require 'utils.global'
 local map_functions = require 'utils.tools.map_functions'
 local simplex_noise = require 'utils.math.simplex_noise'.d2
@@ -150,6 +151,8 @@ end
 
 local starting_items = { ['pistol'] = 1, ['firearm-magazine'] = 64, ['raw-fish'] = 3 }
 
+ScenarioRegistry.set_scenario('Labyrinth')
+
 local function init_map()
     local seed = game.surfaces[1].map_gen_settings.seed
     local map_gen_settings = {}
@@ -157,13 +160,13 @@ local function init_map()
     map_gen_settings.cliff_settings = { cliff_elevation_interval = 50, cliff_elevation_0 = 50 }
     map_gen_settings.autoplace_controls =
     {
-        ['coal'] = { frequency = 'none', size = 'none', richness = 'none' },
-        ['stone'] = { frequency = 'none', size = 'none', richness = 'none' },
-        ['copper-ore'] = { frequency = 'none', size = 'none', richness = 'none' },
-        ['iron-ore'] = { frequency = 'none', size = 'none', richness = 'none' },
-        ['crude-oil'] = { frequency = 'none', size = 'none', richness = 'none' },
-        ['trees'] = { frequency = 'none', size = 'none', richness = 'none' },
-        ['enemy-base'] = { frequency = 'none', size = 'none', richness = 'none' }
+        ['coal'] = { frequency = 1, size = 0, richness = 0 },
+        ['stone'] = { frequency = 1, size = 0, richness = 0 },
+        ['copper-ore'] = { frequency = 1, size = 0, richness = 0 },
+        ['iron-ore'] = { frequency = 1, size = 0, richness = 0 },
+        ['crude-oil'] = { frequency = 1, size = 0, richness = 0 },
+        ['trees'] = { frequency = 1, size = 0, richness = 0 },
+        ['enemy-base'] = { frequency = 1, size = 0, richness = 0 }
     }
     if not this.settings.surface_index or this.settings.surface_index == 1 then
         this.settings.surface_index = game.create_surface('labyrinth', map_gen_settings).index

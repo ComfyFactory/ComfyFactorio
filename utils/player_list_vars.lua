@@ -347,8 +347,8 @@ Public.gui_data = function (data)
     local locate_player_frame_name = data.locate_player_frame_name
     local rpg_enabled = data.rpg_enabled
     local poke_player_frame_name = data.poke_player_frame_name
-    local columns = rpg_enabled and 7 or 6
-    local fixed_width = 28 + 56 + 38 + (rpg_enabled and 72 or 0)
+    local columns = (rpg_enabled and 7 or 6) + (data.titles_enabled and 1 or 0)
+    local fixed_width = 28 + 56 + 38 + (rpg_enabled and 72 or 0) + (data.titles_enabled and 64 or 0)
     local flexible_width = math.max(250, data.content_width - fixed_width - (columns - 1) * Style.spacing.xs)
     local preferred_widths = data.wide and { 210, 152, 152 } or { 140, 122, 122 }
     local widths = Style.column_widths(flexible_width, preferred_widths)
@@ -520,6 +520,47 @@ Public.gui_data = function (data)
             header_label.style.horizontal_align = 'left'
         end
     }
+    if data.titles_enabled then
+        gui_data[#gui_data + 1] =
+        {
+            width = 64,
+            header = 'title',
+            header_width = 64,
+            name = 'Title',
+            func = function (player_list_panel_table, player)
+                local title_label =
+                    player_list_panel_table.add
+                    {
+                        type = 'label',
+                        caption = player.title or '-',
+                        tooltip = player.title and 'Rank ' .. player.title_rank or 'No rank yet.'
+                    }
+                title_label.style.minimal_width = 64
+                title_label.style.maximal_width = 64
+                title_label.style.minimal_height = 24
+                title_label.style.horizontal_align = 'center'
+                title_label.style.vertical_align = 'center'
+                title_label.style.font = 'default-semibold'
+            end,
+            sorter = function (self, player_tbl)
+                local flow = player_tbl.add { type = 'flow', name = 'title' }
+                flow.style.width = self.header_width
+                flow.style.horizontal_align = 'center'
+                local header_label =
+                    flow.add
+                    {
+                        type = 'label',
+                        name = header_label_name,
+                        caption = self.name,
+                        tooltip = 'Sort by title.'
+                    }
+                Style.table_heading(header_label)
+                header_label.style.width = self.header_width
+                header_label.style.single_line = true
+                header_label.style.horizontal_align = 'center'
+            end
+        }
+    end
     if rpg_enabled then
         gui_data[#gui_data + 1] =
         {
@@ -773,6 +814,12 @@ local comparators =
             return
         end
         return a.rpg_level > b.rpg_level
+    end,
+    ['title_asc'] = function (a, b)
+        return (a.title_rank or 0) < (b.title_rank or 0)
+    end,
+    ['title_desc'] = function (a, b)
+        return (a.title_rank or 0) > (b.title_rank or 0)
     end,
     ['coins_asc'] = function (a, b)
         if not a.coins then

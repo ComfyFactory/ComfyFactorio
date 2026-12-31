@@ -32,6 +32,7 @@ local Orient = require 'maps.mountain_fortress_v3.orientation'
 local Autostash = require 'modules.autostash'
 local PL = require 'utils.gui.player_list'
 local Server = require 'utils.server'
+local ScenarioRegistry = require 'utils.scenario_registry'
 local Explosives = require 'modules.explosives'
 local WD = require 'modules.wave_defense.table'
 local Map = require 'modules.map_info'
@@ -77,6 +78,20 @@ local collapse_kill =
     enabled = true
 }
 
+local observe_locomotive_removal =
+    Task.register(
+        function (entity)
+            local locomotive = Public.get('locomotive')
+            if locomotive and locomotive.valid and entity == locomotive then
+                return function ()
+                    Public.set_loss_reason('collapse')
+                end
+            end
+        end
+    )
+
+Collapse.register_removal_observer(observe_locomotive_removal)
+
 local is_position_near_tbl = function (position, tbl)
     local status = false
     local function inside(pos)
@@ -93,10 +108,15 @@ local is_position_near_tbl = function (position, tbl)
 end
 
 local is_locomotive_valid = function ()
+    local current_task = Public.get('current_task')
+    if not current_task.done then
+        return
+    end
+
     local locomotive = Public.get('locomotive')
     if game.ticks_played < 1000 then return end
     if not locomotive or not locomotive.valid then
-        Public.game_is_over()
+        Public.game_is_over('train_missing')
     end
 end
 
@@ -115,6 +135,8 @@ local is_player_valid = function ()
         end
     end
 end
+
+ScenarioRegistry.set_scenario('Mountain_Fortress_v3')
 
 local has_the_game_ended = function ()
     local game_reset_tick = Public.get('game_reset_tick')
@@ -136,6 +158,12 @@ local has_the_game_ended = function ()
                 end
 
                 game.print(({ 'main.reset_in', cause_msg, this.game_reset_tick / 60 }), { color = { r = 0.22, g = 0.88, b = 0.22 } })
+            end
+
+            if not this.shutdown and this.game_reset_tick == 0 and Server.is_started_by_lobby() then
+                Public.set_scores()
+                ScenarioRegistry.return_to_lobby()
+                return
             end
 
             if this.soft_reset and this.game_reset_tick == 0 then
@@ -179,7 +207,7 @@ local chunk_load = function ()
         if chunk_load_tick < tick then
             Public.set('force_chunk', false)
             Public.remove('chunk_load_tick')
-            Task.set_queue_speed(8)
+            Task.set_queue_speed(4)
         end
     end
 end
@@ -396,6 +424,7 @@ function Public.init_mtn()
     WD.increase_average_unit_group_size(true)
     WD.increase_max_active_unit_groups(true)
     WD.enable_random_spawn_positions(true)
+    WD.enable_wave_pulse(true)
     WD.set_track_bosses_only(true)
     WD.set_pause_waves_custom_callback(Public.pause_waves_custom_callback_token)
     WD.set_threat_event_custom_callback(Public.check_if_spawning_near_train_custom_callback)

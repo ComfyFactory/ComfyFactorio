@@ -131,6 +131,15 @@ function Public.update_gui(player)
             gui.wave_number.caption = Math.floor((next_wave - game.tick) / 60) + 1 .. 's'
         else
             gui.label.tooltip = 'Next pause will occur in: ' .. Math.floor((Public.get('next_pause_interval') - game.tick) / 60 / 60) + 1 .. ' minute(s)'
+            local phase = Public.get_wave_phase()
+            if phase then
+                local seconds = Math.max(0, Math.floor(phase.left / 60))
+                local caption = { 'wave_defense.phase_' .. phase.name, seconds }
+                if Public.hides_wave_plan() and phase.name ~= 'attack' then
+                    caption = { 'wave_defense.phase_hidden' }
+                end
+                gui.label.caption = { '', caption, ' | ', { 'wave_defense.gui_2' } }
+            end
             gui.wave_number.tooltip = 'Next pause will occur in: ' .. Math.floor((Public.get('next_pause_interval') - game.tick) / 60 / 60) + 1 .. ' minute(s)'
         end
         local interval = next_wave - last_wave
@@ -169,15 +178,21 @@ function Public.update_gui(player)
     end
 
     gui.threat.caption = { 'wave_defense.gui_3' }
-    gui.threat.tooltip = { 'wave_defense.tooltip_1', biter_health_boost * 100, max_active_biters }
+    local threat_tooltip = { '', { 'wave_defense.tooltip_1', biter_health_boost * 100, max_active_biters } }
+    if player.admin then
+        threat_tooltip[#threat_tooltip + 1] = '\n'
+        threat_tooltip[#threat_tooltip + 1] = { 'wave_defense.wave_mode', { 'wave_defense.wave_mode_' .. Public.get_wave_mode() } }
+        local direction = Public.get('wave_direction')
+        if direction then
+            local name = Public.hides_wave_plan() and 'unknown' or direction
+            threat_tooltip[#threat_tooltip + 1] = '\n'
+            threat_tooltip[#threat_tooltip + 1] = { 'wave_defense.attack_direction', { 'wave_defense.direction_' .. name } }
+        end
+    end
+    gui.threat.tooltip = threat_tooltip
     ---@diagnostic disable-next-line: param-type-mismatch
     gui.threat_value.caption = Math.floor(threat)
-    gui.threat_value.tooltip =
-    {
-        'wave_defense.tooltip_1',
-        biter_health_boost * 100,
-        max_active_biters
-    }
+    gui.threat_value.tooltip = threat_tooltip
 
     if wave_number == 0 then
         gui.threat_gains.caption = ''

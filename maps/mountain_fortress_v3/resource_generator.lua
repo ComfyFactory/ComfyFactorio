@@ -328,7 +328,7 @@ local resource_loot =
         stack =
         {
             recipe = 'advanced-circuit',
-            tech = 'advanced-electronics',
+            tech = 'advanced-circuit',
             output = { item = 'advanced-circuit', min_rate = 1 / 4 / 60, distance_factor = 1 / 8 / 60 / 20480 }
         },
         weight = 1
@@ -337,7 +337,7 @@ local resource_loot =
         stack =
         {
             recipe = 'processing-unit',
-            tech = 'advanced-electronics-2',
+            tech = 'processing-unit',
             output = { item = 'processing-unit', min_rate = 1 / 10 / 60, distance_factor = 1 / 8 / 60 / 20480 }
         },
         weight = 2
