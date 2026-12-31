@@ -66,6 +66,7 @@ local Public = {
     afk_ticks = 60 * 120,
     departure_ticks = 60 * 10,
     launch_timeout_ticks = 60 * 180,
+    restart_ticks = 60 * 60,
     default_cooldown_minutes = 30
 }
 

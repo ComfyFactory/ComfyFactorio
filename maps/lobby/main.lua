@@ -482,6 +482,11 @@ end
 
 local function on_step_tick()
     local this = Lobby.get()
+    if this.restart_at and game.tick >= this.restart_at then
+        this.restart_at = nil
+        Server.start_scenario(ScenarioRegistry.lobby_scenario)
+        return
+    end
     if not this.phase then
         return
     end
@@ -721,6 +726,14 @@ local function on_player_joined_game(event)
     update_player(player)
 end
 
+local function on_player_left_game()
+    local this = Lobby.get()
+    if this.restart_at and #game.connected_players == 0 then
+        this.restart_at = nil
+        Server.start_scenario(ScenarioRegistry.lobby_scenario)
+    end
+end
+
 local function on_player_respawned(event)
     local player = game.get_player(event.player_index)
     if player and player.valid and player.physical_surface.name ~= Lobby.surface_name then
@@ -868,12 +881,34 @@ Gui.on_click(
     end
 )
 
+Server.on_scenario_changed(
+    ScenarioRegistry.lobby_scenario,
+    function (data)
+        local scenario = data.scenario
+        if scenario ~= ScenarioRegistry.lobby_scenario then
+            return
+        end
+        local this = Lobby.get()
+        if this.restart_at then
+            return
+        end
+        Server.output_script_data('Received new changes from backend.')
+        if #game.connected_players == 0 then
+            Server.start_scenario(scenario)
+            return
+        end
+        this.restart_at = game.tick + Lobby.restart_ticks
+        game.print({ 'lobby.restarting', Lobby.restart_ticks / 60 })
+    end
+)
+
 Event.on_init(on_init)
 Event.on_nth_tick(Lobby.step_ticks, on_step_tick)
 Event.on_nth_tick(Lobby.chart_ticks, on_chart_tick)
 Event.add(ServerCommands.events.on_server_started, Lobby.load_settings)
 Event.add(ServerCommands.events.on_start_scenario_refused, on_start_scenario_refused)
 Event.add(defines.events.on_player_joined_game, on_player_joined_game)
+Event.add(defines.events.on_player_left_game, on_player_left_game)
 Event.add(defines.events.on_player_respawned, on_player_respawned)
 Event.add(defines.events.on_gui_click, on_gui_click)
 Event.add(defines.events.on_gui_closed, on_gui_closed)
