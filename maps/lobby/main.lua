@@ -127,6 +127,7 @@ end
 
 local function update_world()
     local this = Lobby.get()
+    local minimum_votes = Lobby.get_minimum_votes()
     local seconds = math.max(0, math.ceil(((this.deadline or game.tick) - game.tick) / 60))
     if this.phase == 'voting' then
         this.status = { 'lobby.status_voting', seconds }
@@ -135,7 +136,7 @@ local function update_world()
     elseif this.is_full then
         this.status = { 'lobby.no_server' }
     else
-        this.status = { 'lobby.status_gathering', this.voters or 0, this.quorum or Lobby.minimum_votes }
+        this.status = { 'lobby.status_gathering', this.voters or 0, this.quorum or minimum_votes }
     end
     if this.status_text then
         this.status_text.text = this.status
@@ -162,7 +163,7 @@ local function update_world()
             if this.winner then
                 level = this.winner == index and 1 or 0
             elseif count then
-                local needed = math.max(this.active, Lobby.minimum_votes) * Lobby.rush_share
+                local needed = math.max(this.active, minimum_votes) * Lobby.rush_share
                 level = 0.5 + 0.5 * math.min(1, count / needed)
             end
             display.plate.color = { r = slot.color[1] * level, g = slot.color[2] * level, b = slot.color[3] * level, a = 255 }
@@ -419,7 +420,7 @@ local function new_round()
     this.winner_key = nil
     this.counts = {}
     this.voters = 0
-    this.quorum = Lobby.minimum_votes
+    this.quorum = Lobby.get_minimum_votes()
     for _, player in pairs(game.connected_players) do
         if player.physical_surface_index == surface.index then
             local position = player.physical_position
@@ -487,6 +488,7 @@ local function on_step_tick()
     local surface = game.get_surface(Lobby.surface_name)
     local settings = Lobby.get_settings()
     local maintenance = settings.maintenance
+    local minimum_votes = Lobby.get_minimum_votes()
     local preset_servers = Lobby.get_servers()
     local previous_phase = this.phase
 
@@ -604,7 +606,7 @@ local function on_step_tick()
         this.counts = counts
         this.voters = voters
         this.active = active
-        this.quorum = math.max(Lobby.minimum_votes, math.ceil(active * Lobby.quorum_share))
+        this.quorum = math.max(minimum_votes, math.ceil(active * Lobby.quorum_share))
 
         if this.phase == 'gathering' then
             this.is_full = free_servers <= 0
@@ -618,7 +620,7 @@ local function on_step_tick()
             this.deadline = nil
         else
             local rush_deadline = game.tick + Lobby.rush_ticks
-            local has_minimum = voters >= Lobby.minimum_votes
+            local has_minimum = voters >= minimum_votes
             if has_minimum and best >= active * Lobby.rush_share and this.deadline > rush_deadline then
                 this.deadline = rush_deadline
                 game.print({ 'lobby.vote_rushed', Lobby.rush_ticks / 60 })
@@ -629,7 +631,7 @@ local function on_step_tick()
                 else
                     this.phase = 'gathering'
                     this.deadline = nil
-                    game.print({ 'lobby.too_few_votes', Lobby.minimum_votes })
+                    game.print({ 'lobby.too_few_votes', minimum_votes })
                 end
             end
         end

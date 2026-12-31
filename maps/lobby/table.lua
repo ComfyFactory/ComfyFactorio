@@ -60,7 +60,7 @@ local Public = {
     voting_ticks = 60 * 90,
     rush_ticks = 60 * 15,
     rush_share = 2 / 3,
-    minimum_votes = 6,
+    default_minimum_votes = 6,
     minimum_choices = 3,
     quorum_share = 1 / 3,
     afk_ticks = 60 * 120,
@@ -191,6 +191,14 @@ function Public.save_settings()
     end
 end
 
+function Public.get_minimum_votes()
+    local minimum_votes = tonumber(state.settings.minimum_votes)
+    if not minimum_votes then
+        return Public.default_minimum_votes
+    end
+    return math.max(1, math.floor(minimum_votes))
+end
+
 function Public.get_servers()
     local servers = {}
     local configured = state.settings.servers
@@ -213,6 +221,10 @@ local load_settings_token =
             local has_missing = false
             if settings.cooldown_minutes == nil then
                 settings.cooldown_minutes = Public.default_cooldown_minutes
+                has_missing = true
+            end
+            if settings.minimum_votes == nil then
+                settings.minimum_votes = Public.default_minimum_votes
                 has_missing = true
             end
             if settings.servers == nil then
