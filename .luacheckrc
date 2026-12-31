@@ -76,6 +76,7 @@ exclude_files =
     '**/.*/*', --Ignore if path starts with .
     '**/stdlib/vendor/',
     '**/*WIP/',
+    'tests/',
     --Ignore development mods
     '**/combat-tester/',
     '**/test-maker/',
@@ -1451,7 +1452,7 @@ stds.factorio_defines =
                 anticolor = { other_fields = true },
                 build_mode = { fields = { 'forced', 'normal', 'superforced' } },
                 behavior_result = { fields = { 'success', 'in_progress', 'deleted', 'fail' } },
-                build_check_type = { fields = { 'script', 'manual', 'ghost_revive', 'ghost_place' } },
+                build_check_type = { fields = { 'script', 'manual', 'ghost_revive', 'ghost_place', 'blueprint_ghost', 'manual_ghost', 'script_ghost' } },
                 chain_signal_state = { fields = { 'partially_open', 'none_open', 'none', 'all_open' } },
                 chunk_generated_status =
                 {
