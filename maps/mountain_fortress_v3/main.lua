@@ -393,6 +393,28 @@ local nth_1000_tick = function ()
     Public.set_difficulty()
     Public.is_creativity_mode_on()
     Public.check_for_spawners_on_train()
+
+    local active_surface_index = Public.get('active_surface_index')
+    if not active_surface_index then
+        return
+    end
+
+    local surface = game.surfaces[active_surface_index]
+    if not surface or not surface.valid then
+        return
+    end
+
+    for _, tag in pairs(game.forces.player.find_chart_tags(surface)) do
+        local icon = tag.icon
+        if icon and icon.name == 'market' and tag.text == ' ' then
+            local position = tag.position
+            local area = { { position.x - 2, position.y - 2 }, { position.x + 2, position.y + 2 } }
+            local market_count = surface.count_entities_filtered({ area = area, name = 'market', limit = 1 })
+            if market_count == 0 then
+                tag.destroy()
+            end
+        end
+    end
 end
 
 function Public.init_mtn()

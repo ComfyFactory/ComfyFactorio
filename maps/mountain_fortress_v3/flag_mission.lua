@@ -21,6 +21,8 @@ local max_flags_to_spawn = 3
 local min_flag_spacing = 64
 local wait_ticks = 36000
 local spawn_delay_ticks = 7200
+local max_delivery_cooldown_ticks = 108000
+local quick_delivery_ticks = 36000
 local this = { run = 1, serial = 0 }
 local debug_warned = false
 
@@ -58,6 +60,16 @@ local function migrate()
     this.missions = this.missions or {}
     this.run = this.run or 1
     this.serial = this.serial or 0
+    if not this.settings then
+        this.settings =
+        {
+            enabled = true,
+            max_flags = max_flags_to_spawn,
+            cooldown = spawn_delay_ticks / 3600,
+            max_cooldown = max_delivery_cooldown_ticks / 3600,
+            reward = 100
+        }
+    end
     if this.active then
         local m = this.active
         this.missions[m.id] = m
@@ -144,6 +156,8 @@ function Public.reset()
     this.last = nil
     this.next_tick = game.tick + wait_ticks
     this.next_spawn_tick = nil
+    this.quick_delivery_tick = nil
+    this.quick_deliveries = nil
     for _, player in pairs(game.players) do
         remove_gui(player)
     end
@@ -203,7 +217,7 @@ local function spawn(loco)
     if not _DEBUG and WD.get_wave() < 200 then
         return
     end
-    if mission_count() >= max_flags_to_spawn then
+    if mission_count() >= this.settings.max_flags then
         return
     end
     local surface = loco.surface
@@ -237,6 +251,11 @@ local function spawn(loco)
                     this.debug_retry_tick = nil
                 end
                 this.serial = this.serial + 1
+                local reward = Rewards.create()
+                local reward_scale = this.settings.reward / 100
+                reward.coins = Math.max(1, Math.floor(reward.coins * reward_scale))
+                reward.xp = Math.floor(reward.xp * reward_scale)
+                reward.count = Math.max(1, Math.floor(reward.count * reward_scale))
                 local m =
                 {
                     run_id = tostring(this.run),
@@ -245,7 +264,7 @@ local function spawn(loco)
                     phase = 'available',
                     issued = false,
                     redeemed = false,
-                    reward = Rewards.create(),
+                    reward = reward,
                     deadline_tick = game.tick + Math.random(15, 25) * 3600,
                     force_index = loco.force.index,
                     surface_index = surface.index,
@@ -254,7 +273,7 @@ local function spawn(loco)
                     post_unit = post.unit_number
                 }
                 this.missions[m.id] = m
-                this.next_spawn_tick = game.tick + spawn_delay_ticks
+                this.next_spawn_tick = Math.max(this.next_spawn_tick or 0, game.tick + this.settings.cooldown * 3600)
                 this.next_tick = this.next_spawn_tick
                 Alert.alert_force(loco.force, 15, { 'mtn_v3_ctf.mission_started', Rewards.describe(m.reward), (m.deadline_tick - game.tick) / 3600 }, 'minor')
                 return m
@@ -284,8 +303,8 @@ Commands.new('mtn_spawn_flag', { 'mtn_v3_ctf.spawn_flag_help' })
             for _, m in pairs(this.missions) do
                 valid_mission(loco, m)
             end
-            if mission_count() >= max_flags_to_spawn then
-                Alert.alert_player(player, 10, { 'mtn_v3_ctf.slots_full', max_flags_to_spawn }, nil, nil, nil, 'personal')
+            if mission_count() >= this.settings.max_flags then
+                Alert.alert_player(player, 10, { 'mtn_v3_ctf.slots_full', this.settings.max_flags }, nil, nil, nil, 'personal')
                 return
             end
             if spawn(loco) then
@@ -362,7 +381,7 @@ spawn_clock = Task.register(function ()
         local game_won = WPT.get('game_won')
         local final_battle_reached = pre_final_battle or final_battle or game_won
         local next_tick = _DEBUG and (this.debug_retry_tick or 0) or this.next_tick
-        if not final_battle_reached and game.tick >= next_tick and game.tick >= (this.next_spawn_tick or 0) and mission_count() < max_flags_to_spawn then
+        if this.settings.enabled and not final_battle_reached and game.tick >= next_tick and game.tick >= (this.next_spawn_tick or 0) and mission_count() < this.settings.max_flags then
             spawn(loco)
         end
     end
@@ -413,6 +432,15 @@ local function click(event)
         end
         close(m, ok and 'completed' or 'reward_failed')
         if ok then
+            local quick_delivery_tick = this.quick_delivery_tick or 0
+            local quick_deliveries = 0
+            if game.tick < quick_delivery_tick then
+                quick_deliveries = (this.quick_deliveries or 0) + 1
+            end
+            local cooldown = Math.min(this.settings.max_cooldown, this.settings.cooldown * 2 ^ quick_deliveries) * 3600
+            this.quick_deliveries = quick_deliveries
+            this.quick_delivery_tick = game.tick + cooldown + quick_delivery_ticks
+            this.next_spawn_tick = Math.max(this.next_spawn_tick or 0, game.tick + cooldown)
             Alert.alert_force(loco.force, 15, { 'mtn_v3_ctf.mission_completed', Rewards.describe(m.reward) }, 'minor')
             Alert.alert_force(loco.force, 15, { 'mtn_v3_ctf.reward_delivered' }, 'minor')
         else
@@ -476,13 +504,17 @@ local function position_changed(event)
                             local ramp = Math.min(1000, (m.encounters - 1) * 40 + m.walked_distance * 0.5)
                             local wave_number = WD.get_wave()
                             local max_biters = Math.clamp(4 + Math.floor((wave_number - 1000) / 250), 4, 12)
+                            local biter_count = Math.min(max_biters, m.encounters)
+                            if vehicle and vehicle.valid then
+                                biter_count = biter_count * 2
+                            end
                             local spawn_position = p
                             if vehicle and vehicle.valid and distance > 0 then
                                 local lead = Math.min(80, Math.abs(vehicle.speed) * 60 + 10)
                                 local ahead = { x = p.x + (p.x - previous.x) / distance * lead, y = p.y + (p.y - previous.y) / distance * lead }
                                 spawn_position = character.surface.find_non_colliding_position('behemoth-biter', ahead, 16, 1) or p
                             end
-                            Buried.buried_biter(character.surface, spawn_position, Math.min(max_biters, m.encounters), nil,
+                            Buried.buried_biter(character.surface, spawn_position, biter_count, nil,
                                 {
                                     difficulty = Math.floor(Math.abs(Orient.progression(p))) * 0.20 + ramp,
                                     cancellation = m.encounter_context

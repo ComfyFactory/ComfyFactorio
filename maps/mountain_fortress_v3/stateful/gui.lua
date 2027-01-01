@@ -1761,14 +1761,14 @@ local function update_round_steps()
     for _, step in ipairs(zone1_steps) do
         if not stateful.zone1_steps[step.name] and step.count >= step.required then
             stateful.zone1_steps[step.name] = true
-            Public.give_team_coins(800)
+            Public.give_team_coins(800, 'zone_1')
             Alert.alert_all_players(80, { 'mtn_v3_round.zone1_step_' .. step.name, 800 }, nil, nil, nil, 'global')
             play_achievement_unlocked()
         end
     end
     if not stateful.zone1_all_done and stateful.zone1_steps.mined and stateful.zone1_steps.pickaxe and stateful.zone1_steps.chest and stateful.zone1_steps.wave then
         stateful.zone1_all_done = true
-        Public.give_team_coins(2000)
+        Public.give_team_coins(2000, 'zone_1')
         Alert.alert_all_players(100, { 'mtn_v3_round.zone1_all_done', 2000 }, nil, nil, nil, 'global')
         Server.to_discord_embed('All zone 1 steps have been completed!')
         play_achievement_unlocked()
@@ -1776,7 +1776,7 @@ local function update_round_steps()
     end
     if not stateful.wave_200_told and wave_number >= 200 then
         stateful.wave_200_told = true
-        Public.give_team_coins(2500)
+        Public.give_team_coins(2500, 'wave_200')
         Alert.alert_all_players(120, { 'mtn_v3_round.wave_200_open', 2500 }, nil, nil, nil, 'global')
         play_achievement_unlocked()
     end
@@ -1854,7 +1854,7 @@ local function update_round_steps()
                 end
                 if step > (stateful.objective_steps[objective.name] or 0) then
                     stateful.objective_steps[objective.name] = step
-                    Public.give_team_coins(400)
+                    Public.give_team_coins(400, 'objectives')
                     Alert.alert_all_players(60, { 'mtn_v3_round.objective_step', { 'mtn_v3_round.' .. objective.caption }, step * 25, 400 }, nil, nil, nil, 'global')
                 end
             end

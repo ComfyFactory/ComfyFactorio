@@ -309,7 +309,7 @@ function Public.init_buff_selection(buffs)
     end
 end
 
-function Public.give_team_coins(amount)
+function Public.give_team_coins(amount, source)
     local players = game.connected_players
     for i = 1, #players do
         local player = players[i]
@@ -321,6 +321,7 @@ function Public.give_team_coins(amount)
             if inserted > 0 then
                 StatData.get_data(player):increase('coins', inserted)
             end
+            RPG.count_coins(source or 'other', amount, player)
         end
     end
 end
@@ -348,6 +349,7 @@ function Public.reward_goal_completion()
                 if player.can_insert({ name = 'coin', count = rng }) then
                     player.insert({ name = 'coin', count = rng })
                     StatData.get_data(player):increase('coins', rng)
+                    RPG.count_coins('objectives', rng, player)
                 end
             end
         end
@@ -356,7 +358,7 @@ function Public.reward_goal_completion()
         local rng = Math.random(8192, 16384)
         local scale_factor = 0.8 + (zone / 20)
         rng = Math.floor(rng * scale_factor)
-        RPG.add_to_global_pool(rng)
+        RPG.add_to_global_pool(rng, false, 'objectives')
         return { 'mtn_v3_round.objective_xp' }, 'XP has been granted to the global pool'
     end
 end

@@ -502,26 +502,38 @@ end
 ---Kicks players out of the car surface.
 ---@param car any
 ---@return nil
-local function kick_players_from_surface(car)
+local function kick_players_from_surface(car, car_destroyed)
     local surface_index = car.surface
     local surface = game.surfaces[surface_index]
     local allowed_surface = IC.get('allowed_surface')
     if not validate_entity(surface) then
         return log_err('Car surface was not valid.')
     end
-    if not car.entity or not car.entity.valid then
+    if car_destroyed or not validate_entity(car.entity) then
         local main_surface = game.surfaces[allowed_surface]
-        if validate_entity(main_surface) then
-            for _, e in pairs(surface.find_entities_filtered({ area = car.area })) do
-                if validate_entity(e) and e.name == 'character' and e.player then
-                    local p = main_surface.find_non_colliding_position('character', game.forces.player.get_spawn_position(main_surface), 3, 0)
-                    if p then
-                        WPT.teleport_player(e.player, p, main_surface)
-                    end
-                end
-            end
-            return log_err('Car entity was not valid.')
+        local locomotive = WPT.get('locomotive')
+        if validate_entity(locomotive) then
+            main_surface = locomotive.surface
         end
+        if not validate_entity(main_surface) then
+            return log_err('Main surface was not valid.')
+        end
+
+        local position = game.forces.player.get_spawn_position(main_surface)
+        if validate_entity(locomotive) then
+            position = locomotive.position
+        end
+
+        for _, player in pairs(game.connected_players) do
+            if player.physical_surface.index == surface_index then
+                local p = main_surface.find_non_colliding_position('character', position, 32, 0.5)
+                if not p then
+                    p = position
+                end
+                WPT.teleport_player(player, p, main_surface)
+            end
+        end
+        return
     end
 
     for _, e in pairs(surface.find_entities_filtered({ name = 'character' })) do
@@ -1035,7 +1047,7 @@ function Public.kill_car(entity)
     end
 
     kick_players_out_of_vehicles(car)
-    kick_players_from_surface(car)
+    kick_players_from_surface(car, true)
 
     local trust_system = IC.get('trust_system')
     local owner = car.owner
@@ -1480,6 +1492,11 @@ function Public.remove_invalid_cars()
     local doors = IC.get('doors')
     local surfaces = IC.get('surfaces')
     for car_index, car in pairs(cars) do
+        if car and car.saved then
+            kick_players_out_of_vehicles(car)
+            kick_players_from_surface(car)
+        end
+
         if car and not car.saved then
             if not validate_entity(car.entity) then
                 cars[car_index] = nil

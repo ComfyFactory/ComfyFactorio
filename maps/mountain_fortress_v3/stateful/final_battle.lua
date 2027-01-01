@@ -324,13 +324,13 @@ local function update_nests(fight)
             table.remove(fight.nests, index)
             fight.nests_destroyed = fight.nests_destroyed + 1
             if fight.mode == 'hive' then
-                Public.give_team_coins(hive_nest_coins)
-                RPG.add_to_global_pool(hive_nest_xp)
+                Public.give_team_coins(hive_nest_coins, 'final_battle')
+                RPG.add_to_global_pool(hive_nest_xp, false, 'final_battle')
                 fight.next_nest = game.tick + hive_nest_delay
                 Alert.alert_all_players(20, { 'stateful.final_hive_nest_destroyed', fight.nests_destroyed, fight.nest_target, hive_nest_coins }, nil, nil, nil, 'global')
             else
-                Public.give_team_coins(nest_coins)
-                RPG.add_to_global_pool(nest_xp)
+                Public.give_team_coins(nest_coins, 'final_battle')
+                RPG.add_to_global_pool(nest_xp, false, 'final_battle')
                 Alert.alert_all_players(20, { 'stateful.final_nest_destroyed', #fight.nests, nest_coins }, nil, nil, nil, 'global')
             end
         end
@@ -434,7 +434,7 @@ local function start_boss(fight, surface, locomotive, train_share)
     Alert.alert_all_players_location({ position = position }, { 'stateful.final_boss_start', fight.boss_name }, nil, 30, 'global')
     Server.to_discord_embed('Final battle: ' .. fight.boss_name .. ' has arrived!')
     if train_share >= healthy_train_share then
-        Public.give_team_coins(healthy_train_coins)
+        Public.give_team_coins(healthy_train_coins, 'final_battle')
         Alert.alert_all_players(20, { 'stateful.final_healthy_train', healthy_train_coins }, nil, nil, nil, 'global')
     end
     local units = BiterHealthBooster.get('biter_health_boost_units')
@@ -1223,7 +1223,7 @@ local function update_fight()
 
     if won_caption then
         if fight.phase ~= 'boss' and train_share >= healthy_train_share then
-            Public.give_team_coins(healthy_train_coins)
+            Public.give_team_coins(healthy_train_coins, 'final_battle')
             Alert.alert_all_players(20, { 'stateful.final_healthy_train', healthy_train_coins }, nil, nil, nil, 'global')
         end
         Alert.alert_all_players(30, won_caption, nil, nil, nil, 'global')
@@ -1300,7 +1300,7 @@ local function update_early_start()
     collection.gather_time_timer = game.tick + early_start_delay
     local coins = Math.floor((remaining - early_start_delay) / minute * early_start_coins)
     if coins > 0 then
-        Public.give_team_coins(coins)
+        Public.give_team_coins(coins, 'final_battle')
     end
     Alert.alert_all_players(30, { 'stateful.final_early_start', early_start_delay / 60, coins }, nil, nil, nil, 'global')
 end

@@ -73,8 +73,9 @@ end
 
 function Public.deliver(loco, reward)
     insert(loco, 'coin', reward.coins)
+    RPG.count_coins('ctf', reward.coins)
     insert(loco, reward.item, reward.count)
-    RPG.add_to_global_pool(reward.xp / 0.3, false)
+    RPG.add_to_global_pool(reward.xp / 0.3, false, 'ctf')
 end
 
 return Public

@@ -139,6 +139,8 @@ function Public.reset_table(migrate)
     this.rpg_extra.mana_modifier = 2
     this.rpg_extra.personal_tax_rate = 0.3
     this.rpg_extra.leftover_pool = 0
+    this.rpg_extra.pool_sources = {}
+    this.rpg_extra.team_coin_sources = {}
     this.rpg_extra.turret_kills_to_global_pool = true
     this.rpg_extra.difficulty = false
     this.rpg_extra.surface_name = 'nauvis'

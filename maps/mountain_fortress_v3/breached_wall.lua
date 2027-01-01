@@ -638,7 +638,7 @@ local function distance(player)
             WD.on_wall_breached()
             local new_zone = breached_wall + 1
             local chapter_coins = 1000 + new_zone * 150
-            Public.give_team_coins(chapter_coins)
+            Public.give_team_coins(chapter_coins, 'zone_breach')
             local chapter_key = 'mtn_v3_round.zone_chapter_open'
             if new_zone == 2 then
                 chapter_key = 'mtn_v3_round.zone_chapter_2'
@@ -722,7 +722,7 @@ local function distance(player)
 
         RPG.set_value_to_player(index, 'bonus', bonus + 1)
 
-        RPG.gain_xp(player, bonus_xp_on_join * bonus)
+        RPG.gain_xp(player, bonus_xp_on_join * bonus, false, false, 'zone_breach')
         return
     end
 end

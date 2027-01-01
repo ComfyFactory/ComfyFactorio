@@ -159,6 +159,7 @@ local function level_up(player, data)
             player.physical_surface.spill_item_stack({ position = player.physical_position, stack = { name = 'coin', count = level_coins - inserted }, enable_looted = true })
         end
         StatData.get_data(player):increase('coins', level_coins)
+        RPG.count_coins('player_ranks', level_coins, player)
 
         Alert.alert_player(player, 15, { 'mtn_v3_player_ranks.level_done', data.level, level.title, level_coins }, nil, nil, nil, 'personal')
         if level.tell_all then
@@ -204,7 +205,8 @@ local function add_count(player, name, amount)
                     player.physical_surface.spill_item_stack({ position = player.physical_position, stack = { name = 'coin', count = step_coins - inserted }, enable_looted = true })
                 end
                 StatData.get_data(player):increase('coins', step_coins)
-                RPG.gain_xp(player, step_xp)
+                RPG.count_coins('player_ranks', step_coins, player)
+                RPG.gain_xp(player, step_xp, false, false, 'player_ranks')
                 player.play_sound({ path = 'utility/achievement_unlocked', volume_modifier = 0.6 })
                 this.save_soon = true
                 level_up(player, data)

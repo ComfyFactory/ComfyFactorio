@@ -358,7 +358,7 @@ local function update_clue_hunt(objective)
                 objective.actual = objective.actual + 1
                 Alert.alert_all_players(20, { 'stateful.clue_hunt_found', finder.name, objective.actual, objective.expected }, nil, nil, nil, 'global')
                 if objective.actual >= objective.expected then
-                    Public.give_team_coins(clue_final_coins)
+                    Public.give_team_coins(clue_final_coins, 'objectives')
                     Alert.alert_all_players(20, { 'stateful.clue_hunt_reward', clue_final_coins }, nil, nil, nil, 'global')
                 end
                 return

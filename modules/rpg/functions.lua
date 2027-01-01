@@ -253,7 +253,7 @@ local function set_health_boost(entity, damage, cause)
     return get_health_pool
 end
 
-local function add_to_global_pool(amount, personal_tax)
+local function add_to_global_pool(amount, personal_tax, source)
     local rpg_extra = Public.get('rpg_extra')
 
     if not rpg_extra.global_pool then
@@ -267,6 +267,12 @@ local function add_to_global_pool(amount, personal_tax)
     end
 
     rpg_extra.global_pool = Math.round(rpg_extra.global_pool + fee, 8)
+
+    if source ~= 'pool' then
+        source = source or 'other'
+        rpg_extra.pool_sources = rpg_extra.pool_sources or {}
+        rpg_extra.pool_sources[source] = (rpg_extra.pool_sources[source] or 0) + fee
+    end
     return amount - fee
 end
 
@@ -1587,7 +1593,9 @@ function Public.rpg_reset_player(player, one_time_reset)
             points_left = rpg_t.points_left,
             xp = rpg_t.xp,
             health_bar = rpg_t.health_bar,
-            mana_bar = rpg_t.mana_bar
+            mana_bar = rpg_t.mana_bar,
+            xp_sources = rpg_t.xp_sources,
+            coin_sources = rpg_t.coin_sources
         }
 
         if rpg_t.text and rpg_t.text.valid then
@@ -1664,11 +1672,13 @@ function Public.rpg_reset_player(player, one_time_reset)
         rpg_t.total = old_values.total
         rpg_t.xp = Math.round(old_values.xp)
         rpg_t.level = old_values.level
+        rpg_t.xp_sources = old_values.xp_sources
+        rpg_t.coin_sources = old_values.coin_sources
     else
         if rpg_t and rpg_extra.grant_xp_level and not rpg_t.granted_xp_level then
             rpg_t.granted_xp_level = true
             local to_grant = Public.experience_levels[rpg_t.level + rpg_extra.grant_xp_level]
-            Public.gain_xp(player, to_grant, true)
+            Public.gain_xp(player, to_grant, true, false, 'start_level')
         end
     end
 
@@ -1693,10 +1703,29 @@ function Public.rpg_reset_all_players()
     rpg_extra.breached_walls = 1
     rpg_extra.reward_new_players = 0
     rpg_extra.global_pool = 0
+    rpg_extra.pool_sources = {}
+    rpg_extra.team_coin_sources = {}
+end
+
+function Public.count_coins(source, amount, player)
+    if not player then
+        local rpg_extra = Public.get('rpg_extra')
+        rpg_extra.team_coin_sources = rpg_extra.team_coin_sources or {}
+        rpg_extra.team_coin_sources[source] = (rpg_extra.team_coin_sources[source] or 0) + amount
+        return
+    end
+
+    local rpg_t = Public.get_value_from_player(player.index)
+    if not rpg_t then
+        return
+    end
+
+    rpg_t.coin_sources = rpg_t.coin_sources or {}
+    rpg_t.coin_sources[source] = (rpg_t.coin_sources[source] or 0) + amount
 end
 
 -- local Public = require 'modules.rpg.table' Public.gain_xp(game.players['Gerkiz'], 5012, true)
-function Public.gain_xp(player, amount, added_to_pool, text)
+function Public.gain_xp(player, amount, added_to_pool, text, source)
     if not Public.validate_player(player) then
         return
     end
@@ -1708,7 +1737,7 @@ function Public.gain_xp(player, amount, added_to_pool, text)
     end
 
     if Public.level_limit_exceeded(player) then
-        add_to_global_pool(amount, false)
+        add_to_global_pool(amount, false, source)
         if not rpg_t.capped then
             rpg_t.capped = true
             local message = ({ 'rpg_functions.max_level' })
@@ -1725,7 +1754,7 @@ function Public.gain_xp(player, amount, added_to_pool, text)
 
     if not added_to_pool then
         Public.debug_log('RPG - ' .. player.name .. ' got org xp: ' .. amount)
-        local fee = amount - add_to_global_pool(amount, true)
+        local fee = amount - add_to_global_pool(amount, true, source)
         Public.debug_log('RPG - ' .. player.name .. ' got fee: ' .. fee)
         final_amount = Math.round(amount, 3) - fee
 
@@ -1737,6 +1766,10 @@ function Public.gain_xp(player, amount, added_to_pool, text)
     else
         Public.debug_log('RPG - ' .. player.name .. ' got org xp: ' .. amount)
     end
+
+    source = source or 'other'
+    rpg_t.xp_sources = rpg_t.xp_sources or {}
+    rpg_t.xp_sources[source] = (rpg_t.xp_sources[source] or 0) + final_amount
 
     rpg_t.xp = Math.round(rpg_t.xp + final_amount, 3)
     rpg_t.xp_since_last_floaty_text = Math.round(rpg_t.xp_since_last_floaty_text + final_amount)
@@ -1809,7 +1842,7 @@ function Public.global_pool(players, count)
         local p = players[i]
         if p.afk_time < 5000 then
             if not Public.level_limit_exceeded(p) then
-                Public.gain_xp(p, share, false, true)
+                Public.gain_xp(p, share, false, true, 'pool')
                 Public.xp_effects(p)
             else
                 rpg_extra.leftover_pool = rpg_extra.leftover_pool + leftover

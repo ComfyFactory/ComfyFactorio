@@ -293,7 +293,7 @@ local function give_passive_xp(data)
                     Modifiers.update_player_modifiers(player)
 
                     local pos = player.physical_position
-                    RPG.gain_xp(player, 0.5 * (rpg[player.index].bonus + upgrades.xp_points))
+                    RPG.gain_xp(player, 0.5 * (rpg[player.index].bonus + upgrades.xp_points), false, false, 'train_aura')
 
                     player.create_local_flying_text
                     {

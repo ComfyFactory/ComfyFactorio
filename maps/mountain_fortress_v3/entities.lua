@@ -427,9 +427,12 @@ local function give_coin(player)
         if coin_override then
             player.insert({ name = 'coin', count = coin_override })
             StatData.get_data(player):increase('coins', coin_override)
+            RPG.count_coins('mining', coin_override, player)
         else
             ---@diagnostic disable-next-line: param-type-mismatch
-            player.insert({ name = 'coin', count = Math.random(1, coin_amount) })
+            local count = Math.random(1, coin_amount)
+            player.insert({ name = 'coin', count = count })
+            RPG.count_coins('mining', count, player)
 
             StatData.get_data(player):increase('coins', coin_amount)
         end
@@ -814,7 +817,9 @@ local mining_events =
             local chest = 'crash-site-chest-' .. Math.random(1, 2)
             local container = entity.surface.create_entity({ name = chest, position = entity.position, force = 'neutral' })
             if container and container.health then
-                container.insert({ name = 'coin', count = Math.random(1024, 4096) })
+                local count = Math.random(1024, 4096)
+                container.insert({ name = 'coin', count = count })
+                RPG.count_coins('rock_finds', count)
                 container.health = Math.random(1, container.health)
                 local player = game.players[index]
                 local msg = ({ 'entity.found_coin', player.name })
@@ -832,7 +837,7 @@ local mining_events =
 
             local player = game.players[index]
             local msg = ({ 'entity.found_rpg_xp', player.name })
-            RPG.gain_xp(player, Math.random(1000, 3000), true)
+            RPG.gain_xp(player, Math.random(1000, 3000), true, false, 'rock_finds')
             Alert.alert_all_players_location(player, msg, nil, 15, 'minor', 'xp')
         end,
         64,

@@ -352,7 +352,7 @@ local mc_random_rewards =
             local rng = Math.random(2048, 10240)
             local scale_factor = 0.5 + (zone / 20)
             rng = Math.floor(rng * scale_factor)
-            RPG.add_to_global_pool(rng)
+            RPG.add_to_global_pool(rng, false, 'mystical_chest')
             local message = ({ 'locomotive.xp_bonus', player.name })
             Alert.alert_all_players(15, message, nil, 'achievement/tech-maniac', nil, 'minor', 'xp')
             Server.to_discord_bold(table.concat { '*** ', '[Mystical Chest] ' .. player.name .. ' has granted xp bonus for the whole team!', ' ***' })
@@ -769,6 +769,7 @@ local mc_random_rewards =
                     if player.can_insert({ name = 'coin', count = rng }) then
                         player.insert({ name = 'coin', count = rng })
                         StatData.get_data(player):increase('coins', rng)
+                        RPG.count_coins('mystical_chest', rng, player)
                     end
                 end
             end

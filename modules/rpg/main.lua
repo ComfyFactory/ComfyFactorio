@@ -239,7 +239,7 @@ local function on_entity_died(event)
                     end
                 end
             end
-            Public.gain_xp(entity.last_user, 1)
+            Public.gain_xp(entity.last_user, 1, false, false, 'land_mines')
             Public.reward_mana(entity.last_user, 1)
             return
         end
@@ -283,10 +283,10 @@ local function on_entity_died(event)
                 end
 
                 if rpg_extra.turret_kills_to_global_pool then
-                    Public.add_to_global_pool(amount, false)
+                    Public.add_to_global_pool(amount, false, 'turret_kills')
                 end
             else
-                Public.add_to_global_pool(0.5, false)
+                Public.add_to_global_pool(0.5, false, 'turret_kills')
             end
             return
         end
@@ -328,13 +328,13 @@ local function on_entity_died(event)
                             amount = rpg_extra.rpg_xp_yield[entity.name]
                         end
                         if rpg_extra.turret_kills_to_global_pool then
-                            local inserted = Public.add_to_global_pool(amount, true)
-                            Public.gain_xp(player, inserted, true)
+                            local inserted = Public.add_to_global_pool(amount, true, 'kills')
+                            Public.gain_xp(player, inserted, true, false, 'kills')
                         else
-                            Public.gain_xp(player, amount)
+                            Public.gain_xp(player, amount, false, false, 'kills')
                         end
                     else
-                        Public.gain_xp(player, 0.5 * (1 / health_pool[2]))
+                        Public.gain_xp(player, 0.5 * (1 / health_pool[2]), false, false, 'kills')
                     end
                 end
                 return
@@ -353,13 +353,13 @@ local function on_entity_died(event)
         if rpg_extra.rpg_xp_yield[entity.name] then
             local amount = rpg_extra.rpg_xp_yield[entity.name]
             if rpg_extra.turret_kills_to_global_pool then
-                local inserted = Public.add_to_global_pool(amount, true)
-                Public.gain_xp(player, inserted, true)
+                local inserted = Public.add_to_global_pool(amount, true, 'kills')
+                Public.gain_xp(player, inserted, true, false, 'kills')
             else
-                Public.gain_xp(player, amount)
+                Public.gain_xp(player, amount, false, false, 'kills')
             end
         else
-            Public.gain_xp(player, 0.5)
+            Public.gain_xp(player, 0.5, false, false, 'kills')
         end
     end
 end
@@ -606,7 +606,7 @@ local function on_player_repaired_entity(event)
         return
     end
 
-    Public.gain_xp(player, 0.05)
+    Public.gain_xp(player, 0.05, false, false, 'repairing')
     Public.reward_mana(player, 0.2)
 
     local repair_speed = Public.get_magicka(player)
@@ -639,7 +639,7 @@ local function on_player_rotated_entity(event)
     end
 
     rpg_t.rotated_entity_delay = game.tick + 20
-    Public.gain_xp(player, 0.20)
+    Public.gain_xp(player, 0.20, false, false, 'rotating')
 end
 
 local function on_player_changed_position(event)
@@ -661,7 +661,7 @@ local function on_player_changed_position(event)
     if player.character.driving then
         return
     end
-    Public.gain_xp(player, 1.0)
+    Public.gain_xp(player, 1.0, false, false, 'walking')
 end
 
 local building_and_mining_blacklist =
@@ -741,7 +741,7 @@ local function on_player_mined_entity(event)
         end
     end
 
-    Public.gain_xp(player, xp_amount)
+    Public.gain_xp(player, xp_amount, false, false, 'mining')
     Public.reward_mana(player, 0.5 * distance_multiplier)
 end
 
@@ -870,7 +870,7 @@ local function on_player_crafted_item(event)
 
 
 
-    Public.gain_xp(player, final_xp)
+    Public.gain_xp(player, final_xp, false, false, 'crafting')
     Public.reward_mana(player, amount)
 end
 
@@ -895,7 +895,7 @@ local function on_player_joined_game(event)
     if not rpg_t then
         Public.rpg_reset_player(player)
         if rpg_extra.reward_new_players > 10 then
-            Public.gain_xp(player, rpg_extra.reward_new_players)
+            Public.gain_xp(player, rpg_extra.reward_new_players, false, false, 'join_bonus')
         end
     end
 
@@ -1200,7 +1200,7 @@ local function on_player_used_capsule_custom(event)
         reward_xp = 1
     end
 
-    Public.gain_xp(player, reward_xp)
+    Public.gain_xp(player, reward_xp, false, false, 'spells')
 
     if spell.log_spell then
         local msg = player.name .. ' casted ' .. spell.entityName .. '. '
@@ -1395,7 +1395,7 @@ local function on_player_used_capsule(event)
         reward_xp = 1
     end
 
-    Public.gain_xp(player, reward_xp)
+    Public.gain_xp(player, reward_xp, false, false, 'spells')
 
     if spell.log_spell then
         local msg = player.name .. ' casted ' .. spell.entityName .. '. '

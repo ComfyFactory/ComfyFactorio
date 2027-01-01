@@ -309,6 +309,10 @@ local function on_entity_died(event)
                 end
             end
             for _, player in pairs(players_to_reward) do
+                local rewarded_player = player
+                if player.object_name == 'LuaEntity' then
+                    rewarded_player = player.player
+                end
                 local forest_zone
                 if p then
                     forest_zone = RPG.get_value_from_player(p.index, 'forest_zone')
@@ -319,11 +323,17 @@ local function on_entity_died(event)
                         if p then
                             StatData.get_data(p.index):increase('coins', coin_count)
                         end
+                        if rewarded_player then
+                            RPG.count_coins('kills', coin_count, rewarded_player)
+                        end
                     end
                 else
                     player.insert({ name = 'coin', count = coin_count, quality = quality })
                     if p then
                         StatData.get_data(p.index):increase('coins', coin_count)
+                    end
+                    if rewarded_player then
+                        RPG.count_coins('kills', coin_count, rewarded_player)
                     end
                 end
             end
@@ -331,6 +341,7 @@ local function on_entity_died(event)
         if not Public.get('final_battle') then
             if entities_that_earn_coins[cause.name] then
                 event.entity.surface.spill_item_stack({ position = cause.position, stack = { name = 'coin', count = coin_count, quality = quality }, enable_looted = true })
+                RPG.count_coins('turret_kills', coin_count)
                 reward_has_been_given = true
             end
         end
@@ -341,6 +352,7 @@ local function on_entity_died(event)
     end
 
     if reward_has_been_given == false then
+        RPG.count_coins('turret_kills', coin_count)
         event.entity.surface.spill_item_stack({ position = event.entity.position, stack = { name = 'coin', count = coin_count, quality = quality }, enable_looted = true })
     end
 end
