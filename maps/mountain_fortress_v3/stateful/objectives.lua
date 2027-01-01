@@ -43,10 +43,11 @@ local express_radius = 30
 local onslaught =
 {
     first_wave = 50,
-    vote_duration = (_DEBUG and 1 or 3) * minute,
+    vote_duration = (_DEBUG and 1 or 5) * minute,
     countdown = _DEBUG and 600 or minute,
     duration = (_DEBUG and 2 or 10) * minute,
     cooldown = (_DEBUG and 1 or 5) * minute,
+    afk_time = 5 * minute,
     remaining_share = 0.1,
     bosses = 4
 }
@@ -170,12 +171,16 @@ register {
         local vote = objective.vote
         if vote then
             local count = 0
+            local voters = 0
             for _, voter in pairs(game.connected_players) do
                 if vote.votes[voter.index] then
                     count = count + 1
+                    voters = voters + 1
+                elseif voter.afk_time < onslaught.afk_time then
+                    voters = voters + 1
                 end
             end
-            local needed = floor(#game.connected_players / 2) + 1
+            local needed = floor(voters / 2) + 1
             return { 'stateful.onslaught_voting', count, needed, Math.max(0, Math.ceil((vote.closes_tick - game.tick) / minute)) }
         end
         local active = objective.onslaught
@@ -292,6 +297,13 @@ register {
 
 local function update_relay_stations(objective)
     for id, site in pairs(RelayStation.get_sites()) do
+        if not objective.activated[id] and objective.actual < objective.expected then
+            local respawned = RelayStation.respawn(site)
+            if respawned then
+                objective.hinted[id] = nil
+            end
+        end
+
         local entity = site.entity
         if site.phase == 'placed' and entity and entity.valid and not objective.activated[id] and objective.actual < objective.expected then
             local position = entity.position
@@ -454,13 +466,18 @@ local function update_onslaught(objective)
     local vote = objective.vote
     if vote then
         local count = 0
+        local voters = 0
         for _, player in pairs(game.connected_players) do
             if vote.votes[player.index] then
                 count = count + 1
+                voters = voters + 1
+            elseif player.afk_time < onslaught.afk_time then
+                voters = voters + 1
             end
         end
 
-        if count >= floor(#game.connected_players / 2) + 1 then
+        local needed = floor(voters / 2) + 1
+        if count >= needed then
             objective.vote = nil
             objective.onslaught = { phase = 'countdown', start_tick = game.tick + onslaught.countdown, groups_left = objective.groups, units = {}, total = 0, killed = 0 }
             Alert.alert_all_players(30, { 'stateful.onslaught_started', onslaught.countdown / 60 }, nil, nil, nil, 'global')
@@ -468,6 +485,29 @@ local function update_onslaught(objective)
             objective.vote = nil
             objective.retry_tick = game.tick + onslaught.cooldown
             Alert.alert_all_players(20, { 'stateful.onslaught_vote_failed', onslaught.cooldown / minute }, nil, nil, nil, 'global')
+        elseif vote.remind_tick and game.tick >= vote.remind_tick then
+            vote.remind_tick = game.tick + minute
+            local ticks_left = vote.closes_tick - game.tick
+            local duration = Math.min(60, Math.ceil(ticks_left / 60))
+            local message = { 'stateful.onslaught_vote_open', vote.opened_by, count, needed, Math.ceil(ticks_left / minute) }
+            for _, player in pairs(game.connected_players) do
+                if not vote.votes[player.index] then
+                    Alert.alert_player_template(
+                        player,
+                        duration,
+                        function (container)
+                            local flow = container.add({ type = 'flow', direction = 'vertical' })
+                            local label = flow.add({ type = 'label', name = Alert.close_alert_name, caption = message })
+                            label.style.single_line = false
+                            local button = flow.add({ type = 'button', name = onslaught_button_name, caption = { 'stateful.onslaught_start' }, tags = { from_alert = true } })
+                            button.style.horizontally_stretchable = true
+                        end,
+                        nil,
+                        nil,
+                        'global'
+                    )
+                end
+            end
         end
     end
 
@@ -670,6 +710,11 @@ Gui.on_click(
             return
         end
 
+        local from_alert = event.element.tags.from_alert
+        if from_alert then
+            Alert.close_alert(event.element)
+        end
+
         local selected_objectives = Stateful.get_stateful('selected_objectives') or {}
         local objective
         for _, selected in pairs(selected_objectives) do
@@ -684,8 +729,11 @@ Gui.on_click(
 
         local vote = objective.vote
         local already_open = vote ~= nil
+        if from_alert and not already_open then
+            return
+        end
         if already_open then
-            if vote.votes[player.index] then
+            if vote.votes[player.index] and not from_alert then
                 vote.votes[player.index] = nil
             else
                 vote.votes[player.index] = true
@@ -709,23 +757,25 @@ Gui.on_click(
                 player.print({ 'stateful.onslaught_cooldown', Math.max(0, Math.ceil((objective.retry_tick - game.tick) / minute)) })
                 return
             end
-            vote = { votes = { [player.index] = true }, closes_tick = game.tick + onslaught.vote_duration }
+            vote = { votes = { [player.index] = true }, closes_tick = game.tick + onslaught.vote_duration, remind_tick = game.tick, opened_by = player.name }
             objective.vote = vote
         end
 
         local count = 0
+        local voters = 0
         for _, voter in pairs(game.connected_players) do
             if vote.votes[voter.index] then
                 count = count + 1
+                voters = voters + 1
+            elseif voter.afk_time < onslaught.afk_time then
+                voters = voters + 1
             end
         end
-        local needed = floor(#game.connected_players / 2) + 1
+        local needed = floor(voters / 2) + 1
         if count >= needed then
             objective.vote = nil
             objective.onslaught = { phase = 'countdown', start_tick = game.tick + onslaught.countdown, groups_left = objective.groups, units = {}, total = 0, killed = 0 }
             Alert.alert_all_players(30, { 'stateful.onslaught_started', onslaught.countdown / 60 }, nil, nil, nil, 'global')
-        elseif not already_open then
-            Alert.alert_all_players(30, { 'stateful.onslaught_vote_open', player.name, needed, onslaught.vote_duration / minute }, nil, nil, nil, 'global')
         elseif vote.votes[player.index] then
             player.print({ 'stateful.onslaught_vote_cast', count, needed })
         else

@@ -58,7 +58,7 @@ function Public.show(container, filter)
 
     local filter_label = left_top_flow.add { type = 'label', caption = 'Filter' }
     filter_label.style.top_padding = 4
-    local filter_text_name = left_top_flow.add { type = 'text-box', name = filter_text_box_name, tooltip = 'Filter for tokens', text = filter or '' }
+    local filter_text_name = left_top_flow.add { type = 'textfield', name = filter_text_box_name, tooltip = 'Filter for tokens', text = filter or '' }
 
     if filter then
         filter_text_name.focus()
@@ -85,12 +85,12 @@ function Public.show(container, filter)
 
     local right_top_flow = right_flow.add { type = 'flow', direction = 'horizontal' }
 
-    local right_filter_text_box = right_top_flow.add { type = 'text-box', name = right_filter_text_box_name, tooltip = 'Filter current content' }
+    local right_filter_text_box = right_top_flow.add { type = 'textfield', name = right_filter_text_box_name, tooltip = 'Filter current content' }
     local right_filter_text_box_style = right_filter_text_box.style
     right_filter_text_box_style.width = 220
     right_filter_text_box_style.height = 32
 
-    local input_text_box = right_top_flow.add { type = 'text-box', name = input_text_box_name }
+    local input_text_box = right_top_flow.add { type = 'textfield', name = input_text_box_name }
     local input_text_box_style = input_text_box.style
     input_text_box_style.horizontally_stretchable = true
     input_text_box_style.height = 32

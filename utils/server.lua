@@ -102,6 +102,7 @@ local data_tracked_tag = '[DATA-TRACKED]'
 local scenario_tag = '[SCENARIO-TRACKED]'
 local ban_sync_tag = '[BAN-SYNC]'
 local save_hot_patch_tag = '[SAVE-HOT-PATCH]'
+local hot_patch_check_tag = '[HOT-PATCH-CHECK]'
 local unbanned_sync_tag = '[UNBANNED-SYNC]'
 local query_players_tag = '[QUERY-PLAYERS]'
 local player_join_tag = '[PLAYER-JOIN]'
@@ -229,6 +230,10 @@ end
 ---@return nil
 function Public.save_hot_patch()
     output_data(save_hot_patch_tag)
+end
+
+function Public.check_hot_patch(patch_version)
+    output_data(hot_patch_check_tag .. patch_version)
 end
 
 --- Sends a message to the linked discord channel. The message is sanitized of markdown server side.

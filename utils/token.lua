@@ -5,6 +5,7 @@ local tokens = {}
 local counter = 200
 local alternative_counter = 20000
 local custom_prefix = 'comfy_'
+local file_counters = {}
 
 --- Assigns a unique id for the given var.
 -- This function cannot be called after on_init() or on_load() has run as that is a desync risk.
@@ -21,14 +22,32 @@ function Token.register(var, sarg)
     if sarg then
         alternative_counter = alternative_counter + 1
         tokens[alternative_counter] = var
-        return alternative_counter
+    else
+        counter = counter + 1
+        tokens[counter] = var
     end
 
-    counter = counter + 1
+    local source = debug.getinfo(2, 'S').source
+    if type(var) == 'function' then
+        source = debug.getinfo(var, 'S').source
+    end
 
-    tokens[counter] = var
+    local index = (file_counters[source] or 0) + 1
+    file_counters[source] = index
 
-    return counter
+    local key = source .. ':' .. index
+    local hash = 0
+    for i = 1, #key do
+        hash = (hash * 257 + key:byte(i)) % 2000000011
+    end
+
+    local token_id = 1000000 + hash
+    while tokens[token_id] do
+        token_id = token_id + 1
+    end
+    tokens[token_id] = var
+
+    return token_id
 end
 
 --- @return function|nil

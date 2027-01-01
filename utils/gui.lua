@@ -56,6 +56,8 @@ local screen_elements = {}
 local remove_data_recursively
 local concat = table.concat
 local names = {}
+local legacy_names = {}
+local file_counters = {}
 -- global
 local data = {}
 local removed_objects = {}
@@ -143,7 +145,11 @@ function Public.uid_name(prefix)
     local filepath = info.source:match('^@__level__/(.+)$'):sub(1, -5)
     local line = info.currentline
 
-    local token = tostring(Task.uid(prefix))
+    local index = (file_counters[filepath] or 0) + 1
+    file_counters[filepath] = index
+
+    local token = concat { prefix or 'comfy', '_', filepath, ':', index }
+    legacy_names[tostring(Task.uid(prefix))] = token
 
     local name = concat { token, ' - ', filepath, ':line:', line }
     names[token] = name
@@ -229,7 +235,13 @@ function Public.new_frame(object)
 
     local uid = Public.uid + 1
     Public.uid = uid
-    local name = tostring(uid)
+    local file_path = debug.getinfo(2, 'S').source:match('^@__level__/(.+)$'):sub(1, -5)
+    local counter_name = file_path .. ':frame'
+    local index = (file_counters[counter_name] or 0) + 1
+    file_counters[counter_name] = index
+
+    local name = concat { counter_name, ':', index }
+    legacy_names[tostring(uid)] = name
     element.name = name
     Public.debug_info[name] = { render_frame = 'None', style = 'None', events = {} }
 
@@ -244,7 +256,6 @@ function Public.new_frame(object)
         element.render_frame = object
     end
 
-    local file_path = debug.getinfo(2, 'S').source:match('^@__level__/(.+)$'):sub(1, -5)
     Public.file_paths[name] = file_path
     Public.defines[name] = element
 
@@ -1942,6 +1953,47 @@ Event.add(
 )
 
 Event.add(defines.events.on_object_destroyed, on_object_destroyed)
+
+Event.on_first_event(
+    function ()
+        if settings.has_stable_names then
+            return
+        end
+        settings.has_stable_names = true
+
+        for _, player in pairs(game.players) do
+            local elements = {}
+            for _, root in pairs(player.gui.children) do
+                elements[#elements + 1] = root
+            end
+
+            while #elements > 0 do
+                local element = table.remove(elements)
+                local name = legacy_names[element.name]
+                if name then
+                    element.name = name
+                end
+                for _, child in pairs(element.children) do
+                    elements[#elements + 1] = child
+                end
+            end
+        end
+    end
+)
+
+Event.add(
+    ServerCommands.events.on_scenario_patched,
+    function ()
+        for _, player in pairs(game.players) do
+            local status_frame = get_status_frame(player)
+            Public.clear_main_frame(player)
+            if status_frame then
+                show_status(player)
+            end
+            top_button(player)
+        end
+    end
+)
 
 function Public.data()
     return data

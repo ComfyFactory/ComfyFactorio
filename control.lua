@@ -4,25 +4,7 @@ _DEBUG = false
 _DUMP_ENV = false
 _PROFILE = false
 
-require 'utils.server_commands'
-require 'utils.gui.init'
-require 'utils.admin_handler'
-require 'utils.utils'
-require 'utils.math.math'
-require 'utils.pause_game'
-require 'utils.table'
-require 'utils.whisper_notice'
-require 'utils.datastore.init'
-require 'utils.chatbot'
-require 'utils.common_commands'
-require 'utils.antigrief'
-require 'utils.debug.command'
-require 'modules.floaty_chat'
-require 'modules.show_inventory'
-require 'modules.inserter_drops_pickup'
-require 'modules.autostash'
-
-require 'utils.remote_chunks'
+require 'utils.core_modules'
 
 if _DUMP_ENV then
     require 'utils.dump_env'

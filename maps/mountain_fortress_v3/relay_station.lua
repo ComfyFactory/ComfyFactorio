@@ -13,7 +13,7 @@ local variants =
     { name = name .. '-large', tier = 'large', power = 10 }
 }
 
-local settings = { first = 1024, spacing = 1024, interval = 300, attempts = 12, ahead = 192 }
+local settings = { first = 1024, spacing = 1024, interval = 300, attempts = 12, ahead = 192, respawn_delay = 3600, respawn_radius = 32 }
 local this = { readiness_version = 1, closed_through = -2, schema = 2, run = 1, sites = {}, registrations = {}, ready = {}, retired = {}, active = {} }
 
 Global.register(this,
@@ -292,7 +292,7 @@ local function tick()
         if site.phase == 'placed' and not (site.entity and site.entity.valid and site.entity.unit_number == site.unit_number) then
             retire(site, 'destroyed')
         end
-        if site.band and site.band <= (this.closed_through or -2) and site.phase ~= 'placed' then
+        if site.band and site.band <= (this.closed_through or -2) and site.phase ~= 'placed' and site.phase ~= 'destroyed' then
             if site.registration then this.registrations[site.registration] = nil end
             this.sites[id] = nil
         end
@@ -309,7 +309,7 @@ local function tick()
     if band < 0 and not debug then return end
     this.closed_through = Math.max(this.closed_through or -2, band - 1)
     for key, old in pairs(this.sites) do
-        if old.band and old.band <= this.closed_through and old.phase ~= 'placed' then
+        if old.band and old.band <= this.closed_through and old.phase ~= 'placed' and old.phase ~= 'destroyed' then
             if old.registration then this.registrations[old.registration] = nil end
             this.sites[key] = nil
         end
@@ -350,6 +350,62 @@ local function surface_removed(e)
     for _, site in pairs(this.sites) do
         if site.surface_index == e.surface_index then retire(site, 'destroyed') end
     end
+end
+
+function Public.respawn(site)
+    if site.phase ~= 'destroyed' or not site.position then
+        return
+    end
+
+    local surface = game.surfaces[site.surface_index]
+    if not surface or surface.index ~= WPT.get('active_surface_index') then
+        return
+    end
+
+    local respawn_tick = site.respawn_tick
+    if not respawn_tick then
+        site.respawn_tick = game.tick + settings.respawn_delay
+        return
+    end
+    if game.tick < respawn_tick then
+        return
+    end
+
+    local enemy_forces = {}
+    for force_name in pairs(WPT.valid_enemy_forces) do
+        if game.forces[force_name] then
+            enemy_forces[#enemy_forces + 1] = force_name
+        end
+    end
+    local enemies = surface.count_entities_filtered({ position = site.position, radius = settings.respawn_radius, force = enemy_forces, limit = 1 })
+    if enemies > 0 then
+        return
+    end
+
+    local can_place = surface.can_place_entity({ name = site.name, position = site.position, force = site.force_index })
+    if not can_place then
+        return
+    end
+
+    local entity = surface.create_entity({ name = site.name, position = site.position, force = site.force_index })
+    if not entity or not entity.valid then
+        return
+    end
+
+    local clouds = surface.find_entities_filtered({ name = 'mtn-addon-relay-poison-cloud', position = site.position, radius = 4 })
+    for _, cloud in pairs(clouds) do
+        cloud.destroy()
+    end
+
+    entity.destructible = true
+    entity.minable_flag = false
+    site.phase = 'placed'
+    site.entity = entity
+    site.unit_number = entity.unit_number
+    site.respawn_tick = nil
+    site.registration = script.register_on_object_destroyed(entity)
+    this.registrations[site.registration] = site.id
+    return true
 end
 
 function Public.is_available()

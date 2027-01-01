@@ -11,6 +11,7 @@ local configuration_changed_name = -3
 local event_handlers = {}
 -- map of nth_tick to handlers[]
 local on_nth_tick_event_handlers = {}
+local first_event_handlers = {}
 
 local xpcall = xpcall
 local trace = debug.traceback
@@ -35,6 +36,12 @@ local function call_handlers(handlers, event)
 end
 
 local function on_event(event)
+    local handlers_on_first_event = first_event_handlers
+    if handlers_on_first_event then
+        first_event_handlers = nil
+        call_handlers(handlers_on_first_event)
+    end
+
     local handlers = event_handlers[event.name]
     if not handlers then
         handlers = event_handlers[event.input_name]
@@ -75,6 +82,12 @@ local function configuration_changed()
 end
 
 local function on_nth_tick_event(event)
+    local handlers_on_first_event = first_event_handlers
+    if handlers_on_first_event then
+        first_event_handlers = nil
+        call_handlers(handlers_on_first_event)
+    end
+
     local handlers = on_nth_tick_event_handlers[event.nth_tick]
     call_handlers(handlers, event)
 end
@@ -148,6 +161,10 @@ function Public.on_nth_tick(tick, handler)
             script_on_nth_tick(tick, on_nth_tick_event)
         end
     end
+end
+
+function Public.on_first_event(handler)
+    first_event_handlers[#first_event_handlers + 1] = handler
 end
 
 function Public.get_event_handlers()

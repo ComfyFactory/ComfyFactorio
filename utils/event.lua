@@ -118,7 +118,9 @@ local get_event_filter = script.get_event_filter
 local function_table = function_table
 local function_nth_tick_table = function_nth_tick_table
 
-local Event = {}
+local Event = {
+    on_first_event = EventCore.on_first_event
+}
 
 local handlers_added = false -- set to true after the removeable event handlers have been added.
 

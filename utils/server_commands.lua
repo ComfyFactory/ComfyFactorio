@@ -39,6 +39,7 @@ ServerCommands.events =
 
     -- server events
     on_server_started = Event.generate_event_name('on_server_started'),
+    on_scenario_patched = Event.generate_event_name('on_scenario_patched'),
     on_changes_detected = Event.generate_event_name('on_changes_detected'),
     on_player_banned = Event.generate_event_name('on_player_banned'),
     on_player_jailed = Event.generate_event_name('on_player_jailed'),
@@ -59,6 +60,8 @@ ServerCommands.events =
     -- role events
     on_role_change = Event.generate_event_name('on_role_change'),
     on_start_scenario_refused = Event.generate_event_name('on_start_scenario_refused'),
+
+    on_hot_patch_checked = Event.generate_event_name('on_hot_patch_checked'),
 }
 
 local Poll =
@@ -69,6 +72,7 @@ local Poll =
 local Token = require 'utils.token'
 local Server = require 'utils.server'
 local DevServer = require 'utils.dev_server'
+local patch_version = require 'utils.patch_version'
 
 ServerCommands.get_poll_result = Poll.send_poll_result_to_discord
 
@@ -86,10 +90,19 @@ ServerCommands.get_tracked_scenario = Server.get_tracked_scenario
 
 function ServerCommands.server_started()
     script.raise_event(ServerCommands.events.on_server_started, {})
+
+    if storage.patch_version ~= patch_version then
+        storage.patch_version = patch_version
+        script.raise_event(ServerCommands.events.on_scenario_patched, {})
+    end
 end
 
 function ServerCommands.start_scenario_refused(data)
     script.raise_event(ServerCommands.events.on_start_scenario_refused, { scenario = data.scenario, server_name = data.server_name, no_server = data.no_server })
+end
+
+function ServerCommands.hot_patch_checked(data)
+    script.raise_event(ServerCommands.events.on_hot_patch_checked, { changed = data.changed, files = data.files, error = data.error, needs_save = data.needs_save })
 end
 
 function ServerCommands.changes_detected()

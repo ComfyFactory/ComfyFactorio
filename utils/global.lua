@@ -8,6 +8,7 @@ local Global = {
 storage.tokens = {}
 
 local concat = table.concat
+local registered = {}
 
 --- Validates if a global table exists
 --- Returns a new table index if original table exists.
@@ -54,14 +55,12 @@ end
 
 function Global.register(tbl, callback)
     local token, filepath = Global.set_global(tbl)
+    registered[#registered + 1] = { token = token, filepath = filepath, tbl = tbl, callback = callback }
 
     Event.on_load(
         function ()
-            if storage.tokens[token] then
-                callback(Global.get_global(token))
-            else
-                callback(Global.get_global(filepath))
-            end
+            local saved = Global.get_global(token) or Global.get_global(filepath) or tbl
+            callback(saved)
         end
     )
 
@@ -70,6 +69,7 @@ end
 
 function Global.register_init(tbl, init_handler, callback)
     local token, filepath = Global.set_global(tbl)
+    registered[#registered + 1] = { token = token, filepath = filepath, tbl = tbl, init_handler = init_handler, callback = callback }
 
     Event.on_init(
         function ()
@@ -80,14 +80,74 @@ function Global.register_init(tbl, init_handler, callback)
 
     Event.on_load(
         function ()
-            if storage.tokens[token] then
-                callback(Global.get_global(token))
-            else
-                callback(Global.get_global(filepath))
+            local saved = Global.get_global(token) or Global.get_global(filepath)
+            if saved then
+                callback(saved)
             end
         end
     )
     return filepath
 end
+
+Event.on_init(
+    function ()
+        for i = 1, #registered do
+            local entry = registered[i]
+            local defaults = {}
+            for key, value in pairs(entry.tbl) do
+                defaults[key] = value
+            end
+            entry.defaults = defaults
+        end
+    end
+)
+
+-- Register all known variables so that the backend can compare these
+Event.on_first_event(
+    function ()
+        local known_fields = storage.known_fields
+        if not known_fields then
+            known_fields = {}
+            storage.known_fields = known_fields
+        end
+
+        for i = 1, #registered do
+            local entry = registered[i]
+            local filepath = entry.filepath
+            local saved = Global.get_global(entry.token) or Global.get_global(filepath)
+            if not saved then
+                saved = entry.tbl
+                storage.tokens[filepath] = saved
+                if entry.init_handler then
+                    entry.init_handler(saved)
+                    entry.callback(saved)
+                end
+            end
+
+            local known = known_fields[filepath]
+            local is_tracked = known ~= nil
+            if not known then
+                known = {}
+                known_fields[filepath] = known
+            end
+
+            local has_new_fields = false
+            local defaults = entry.defaults or entry.tbl
+            for key, value in pairs(defaults) do
+                if type(key) == 'string' and not known[key] then
+                    known[key] = true
+                    if is_tracked and saved[key] == nil then
+                        saved[key] = value
+                        has_new_fields = true
+                    end
+                end
+            end
+
+            if has_new_fields then
+                entry.callback(saved)
+            end
+        end
+    end
+)
 
 return Global

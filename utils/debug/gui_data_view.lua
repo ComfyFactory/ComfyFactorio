@@ -64,7 +64,7 @@ function Public.show(container)
 
     local right_middle_flow = right_flow.add { type = 'flow', direction = 'horizontal' }
 
-    local input_text_box = right_middle_flow.add { type = 'text-box', name = input_text_box_name }
+    local input_text_box = right_middle_flow.add { type = 'textfield', name = input_text_box_name }
     local input_text_box_style = input_text_box.style
     input_text_box_style.horizontally_stretchable = true
     input_text_box_style.height = 32
