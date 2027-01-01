@@ -204,6 +204,10 @@ local breach_wall_enforced = function (player, boundary)
         return
     end
 
+    if player.driving then
+        player.driving = false
+    end
+
     local sign = Orient.progression(position) < 0 and -1 or 1
     local target = Orient.world(Orient.lateral(position), sign * Math.max(0, boundary - 10))
     local safe_position = surface.find_non_colliding_position('character', target, 8, 0.5) or target
@@ -218,9 +222,6 @@ local breach_wall_enforced = function (player, boundary)
     Alert.alert_all_players(40, message, nil, nil, nil, 'global')
     Modifiers.update_single_modifier(player, 'character_running_speed_modifier', 'breached_wall', -0.85)
     Task.set_duration_task(15, 200, damage_indicator_token, { player_index = player.index })
-    if player.driving then
-        player.driving = false
-    end
     if player.character then
         player.character.health = player.character.health - (player.character.max_health * 0.50)
         player.character.surface.create_entity({ name = 'water-splash', position = position })
@@ -240,6 +241,61 @@ local spidertron_too_far =
             Alert.alert_all_players(30, message, nil, nil, nil, 'global')
         end
     )
+
+local function block_vehicles_before_wave_200()
+    local enforce_wave_200_before_collapse = Public.get('enforce_wave_200_before_collapse')
+    if not enforce_wave_200_before_collapse then
+        return
+    end
+
+    local wave_number = WD.get('wave_number')
+    if wave_number >= 200 then
+        return
+    end
+
+    local final_battle = Public.get('final_battle')
+    if final_battle then
+        return
+    end
+
+    local current_task = Public.get('current_task')
+    if not current_task.done then
+        return
+    end
+
+    local active_surface_index = Public.get('active_surface_index')
+    local surface = game.get_surface(active_surface_index)
+    if not surface or not surface.valid then
+        return
+    end
+
+    local adjusted_zones = Public.get('adjusted_zones')
+    local zone_depth_bound = zone_settings.zone_depth
+    if adjusted_zones.reversed then
+        zone_depth_bound = zone_depth_bound + 32
+    end
+
+    local vehicles = game.get_vehicles({ surface = surface, force = 'player' })
+    for _, vehicle in pairs(vehicles) do
+        local position = vehicle.position
+        local progression = Orient.progression(position)
+        local is_vehicle = vehicle.type == 'car' or vehicle.type == 'spider-vehicle'
+        if is_vehicle and Orient.in_map_width(position) and Math.abs(progression) >= zone_depth_bound then
+            local sign = 1
+            if progression < 0 then
+                sign = -1
+            end
+            local target = Orient.world(Orient.lateral(position), sign * (zone_depth_bound - 10))
+            local safe_position = surface.find_non_colliding_position(vehicle.name, target, 16, 0.5) or target
+            if vehicle.type == 'car' then
+                vehicle.speed = 0
+            else
+                vehicle.autopilot_destination = nil -- looking at you spider
+            end
+            vehicle.teleport(safe_position, surface)
+        end
+    end
+end
 
 local function update_locomotive_barrier()
     local this = Public.get()
@@ -747,6 +803,7 @@ local function on_player_driving_changed_state(event)
     Task.set_timeout_in_ticks(15, driving_state_changed_token, { player_index = player.index, entity = entity })
 end
 
+Event.on_nth_tick(100, block_vehicles_before_wave_200)
 Event.on_nth_tick(30, update_locomotive_barrier)
 Event.add(defines.events.on_player_changed_position, on_player_changed_position)
 Event.add(defines.events.on_player_driving_changed_state, on_player_driving_changed_state)
