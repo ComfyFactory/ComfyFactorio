@@ -30,6 +30,7 @@ local packages =
 function Public.create(legacy)
     local wave = legacy and 0 or (WD.get_wave() or 0)
     local tier = wave < 500 and 1 or wave < 1000 and 2 or 3
+    local scale = Math.clamp(wave / 1000, 1, 3)
     local available = {}
     for _, item in ipairs(packages[tier]) do
         if prototypes.item[item[1]] then available[#available + 1] = item end
@@ -41,8 +42,8 @@ function Public.create(legacy)
     end
     assert(#available > 0, 'Flag rewards require an ammo, repair or circuit item prototype')
     local selected = available[legacy and 1 or Math.random(#available)]
-    return { tier = tier, wave = wave, coins = coins[tier], xp = xp[tier],
-        item = selected[1], count = selected[2] }
+    return { tier = tier, wave = wave, coins = Math.floor(coins[tier] * scale), xp = Math.floor(xp[tier] * scale),
+        item = selected[1], count = Math.floor(selected[2] * scale) }
 end
 
 function Public.describe(reward)

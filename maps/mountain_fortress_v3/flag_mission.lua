@@ -450,7 +450,12 @@ local function position_changed(event)
         return
     end
     local character = player.character
-    if character and character.valid and not player.driving and player.walking_state and player.walking_state.walking then
+    local vehicle = player.vehicle
+    local moving = player.walking_state and player.walking_state.walking
+    if vehicle and vehicle.valid then
+        moving = true
+    end
+    if character and character.valid and moving then
         for _, m in pairs(this.missions) do
             if m.phase == 'carried' and m.carrier == player.index and m.issued and not m.redeemed
                 and m.run_id == tostring(this.run) and m.deadline_tick and game.tick < m.deadline_tick
@@ -469,7 +474,15 @@ local function position_changed(event)
                             m.next_encounter_tick = game.tick + 180
                             m.encounter_context = m.encounter_context or {}
                             local ramp = Math.min(1000, (m.encounters - 1) * 40 + m.walked_distance * 0.5)
-                            Buried.buried_biter(character.surface, p, Math.min(4, m.encounters), nil,
+                            local wave_number = WD.get_wave()
+                            local max_biters = Math.clamp(4 + Math.floor((wave_number - 1000) / 250), 4, 12)
+                            local spawn_position = p
+                            if vehicle and vehicle.valid and distance > 0 then
+                                local lead = Math.min(80, Math.abs(vehicle.speed) * 60 + 10)
+                                local ahead = { x = p.x + (p.x - previous.x) / distance * lead, y = p.y + (p.y - previous.y) / distance * lead }
+                                spawn_position = character.surface.find_non_colliding_position('behemoth-biter', ahead, 16, 1) or p
+                            end
+                            Buried.buried_biter(character.surface, spawn_position, Math.min(max_biters, m.encounters), nil,
                                 {
                                     difficulty = Math.floor(Math.abs(Orient.progression(p))) * 0.20 + ramp,
                                     cancellation = m.encounter_context
