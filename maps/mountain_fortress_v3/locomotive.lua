@@ -1002,7 +1002,7 @@ local function clear_train_area_biters()
             if new_area and carriage.top_y then
                 local area =
                 {
-                    left_top = { x = new_area.left_top.x, y = -carriage.top_y },
+                    left_top = { x = new_area.left_top.x, y = new_area.left_top.y },
                     right_bottom = { x = new_area.right_bottom.x, y = carriage.top_y }
                 }
                 local entities = icw_locomotive.surface.find_entities_filtered
