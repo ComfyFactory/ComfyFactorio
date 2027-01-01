@@ -1466,6 +1466,16 @@ local function update_raw()
         play_achievement_unlocked()
         local reverse_prog = (zone_settings.zone_depth + 20) * (breached_wall + 1)
         local reversed = Public.get_stateful_settings('reversed')
+        for chunk in surface.get_chunks() do
+            local center = { x = chunk.x * 32 + 16, y = chunk.y * 32 + 16 }
+            if Orient.in_map_width(center) then
+                local depth = Orient.progression(center)
+                if not reversed then
+                    depth = depth * -1
+                end
+                reverse_prog = Math.max(reverse_prog, depth + 16)
+            end
+        end
         if not reversed then
             reverse_prog = reverse_prog * -1
         end
