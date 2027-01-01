@@ -424,6 +424,7 @@ stds.factorio_control =
                 'get_map_exchange_string',
                 'get_player',
                 'get_surface',
+                'get_vehicles',
                 'help',
                 'is_demo',
                 'is_multiplayer',
