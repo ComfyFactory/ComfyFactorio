@@ -130,6 +130,7 @@ end
 
 local function update_world()
     local this = Lobby.get()
+    local values = Lobby.get_values()
     local minimum_votes = Lobby.get_minimum_votes()
     local seconds = math.max(0, math.ceil(((this.deadline or game.tick) - game.tick) / 60))
     if this.phase == 'voting' then
@@ -162,11 +163,11 @@ local function update_world()
         display.votes.text = slot.status
 
         if slot.available then
-            local level = Lobby.idle_glow
+            local level = values.idle_glow
             if this.winner then
                 level = this.winner == index and 1 or 0
             elseif count then
-                local needed = math.max(this.active, minimum_votes) * Lobby.rush_share
+                local needed = math.max(this.active, minimum_votes) * values.rush_share
                 level = 0.5 + 0.5 * math.min(1, count / needed)
             end
             display.plate.color = { r = slot.color[1] * level, g = slot.color[2] * level, b = slot.color[3] * level, a = 255 }
@@ -178,6 +179,8 @@ end
 
 local function draw_world()
     local this = Lobby.get()
+    local values = Lobby.get_values()
+    this.drawn_settings = Lobby.get_settings()
     local surface = game.get_surface(Lobby.surface_name)
     for _, display in pairs(this.displays or {}) do
         for _, object in pairs(display) do
@@ -190,10 +193,10 @@ local function draw_world()
         local destination = Lobby.scenarios[key]
         local plate = Lobby.plates[index]
         local x, y = plate.center.x, plate.left_top.y
-        local color = Lobby.colors[((plate.group or index) - 1) % #Lobby.colors + 1]
+        local color = values.colors[((plate.group or index) - 1) % #values.colors + 1]
         this.slots[index].color = color
         local display = {}
-        if plate.sign and Lobby.show_center_text then
+        if plate.sign and values.show_center_text then
             display.sign = rendering.draw_text(
                 {
                     text = { 'lobby.name_' .. key },
@@ -240,8 +243,8 @@ local function draw_world()
                 sprite = destination and destination.icon or Lobby.mystery_icon,
                 surface = surface,
                 target = plate.center,
-                sprite_width = Lobby.chart_icon_size,
-                sprite_height = Lobby.chart_icon_size,
+                sprite_width = values.chart_icon_size,
+                sprite_height = values.chart_icon_size,
                 render_mode = 'chart'
             }
         )
@@ -291,7 +294,7 @@ local function draw_world()
             surface = surface,
             target = { 0, 10 - Lobby.map_size / 2 },
             color = { 255, 255, 255 },
-            scale = Lobby.chart_text_scale,
+            scale = values.chart_text_scale,
             font = 'count-font',
             alignment = 'center',
             vertical_alignment = 'middle',
@@ -302,7 +305,7 @@ local function draw_world()
         this.status_text.destroy()
     end
     this.status_text = nil
-    if Lobby.show_center_text then
+    if values.show_center_text then
         this.status_text = rendering.draw_text(
             {
                 text = '',
@@ -492,6 +495,7 @@ end
 
 local function close_vote()
     local this = Lobby.get()
+    local values = Lobby.get_values()
     local best, tied = 0, {}
     for index = 1, Lobby.plate_count do
         local count = this.counts[index] or 0
@@ -524,13 +528,13 @@ local function close_vote()
     this.winner = winner
     this.winner_key = key
     this.phase = 'departing'
-    this.deadline = game.tick + Lobby.departure_ticks
+    this.deadline = game.tick + values.departure_seconds * 60
     local saves = Server.get_scenario_saves()
     this.saved_at = saves[Lobby.scenarios[key].scenario]
     this.save_votes = {}
     if this.saved_at then
-        this.deadline = game.tick + Lobby.save_choice_ticks
-        game.print({ 'lobby.save_available', { 'lobby.name_' .. key }, Lobby.save_choice_ticks / 60 })
+        this.deadline = game.tick + values.save_choice_seconds * 60
+        game.print({ 'lobby.save_available', { 'lobby.name_' .. key }, values.save_choice_seconds })
     end
     return true
 end
@@ -547,10 +551,15 @@ local function on_step_tick()
     end
     local surface = game.get_surface(Lobby.surface_name)
     local settings = Lobby.get_settings()
+    local values = Lobby.get_values()
     local maintenance = settings.maintenance
     local minimum_votes = Lobby.get_minimum_votes()
     local preset_servers = Lobby.get_servers()
     local previous_phase = this.phase
+
+    if this.drawn_settings ~= settings then
+        draw_world()
+    end
 
     local instances = Server.get_instances()
     local server_id = Server.get_server_id()
@@ -586,7 +595,7 @@ local function on_step_tick()
         elseif free_servers <= 0 then
             game.print({ 'lobby.no_server' })
         else
-            this.departures[key] = game.tick + Lobby.launch_timeout_ticks
+            this.departures[key] = game.tick + values.launch_timeout_seconds * 60
             free_servers = free_servers - 1
             local load_votes, new_votes = 0, 0
             if this.saved_at then
@@ -628,7 +637,7 @@ local function on_step_tick()
     if this.phase ~= 'departing' then
         local now = Server.get_current_time()
         local recent = Server.get_recent_scenarios()
-        local cooldown = (tonumber(settings.cooldown_minutes) or Lobby.default_cooldown_minutes) * 60
+        local cooldown = values.cooldown_minutes * 60
         local available, resting = 0, {}
         for _, slot in ipairs(this.slots) do
             if slot.key ~= Lobby.mystery then
@@ -660,7 +669,7 @@ local function on_step_tick()
                 return a.cooldown < b.cooldown
             end
         )
-        for i = 1, math.min(#resting, Lobby.minimum_choices - available) do
+        for i = 1, math.min(#resting, values.minimum_choices - available) do
             resting[i].cooldown = nil
         end
         this.slots[Lobby.plate_count].closed = available == 0 and #resting == 0
@@ -670,7 +679,7 @@ local function on_step_tick()
 
         local counts, voters, active, best = {}, 0, 0, 0
         for _, player in pairs(game.connected_players) do
-            if player.character and player.afk_time < Lobby.afk_ticks and player.physical_surface_index == surface.index then
+            if player.character and player.afk_time < values.afk_seconds * 60 and player.physical_surface_index == surface.index then
                 active = active + 1
                 local index = standing[player.index]
                 if index and this.slots[index].available then
@@ -683,24 +692,24 @@ local function on_step_tick()
         this.counts = counts
         this.voters = voters
         this.active = active
-        this.quorum = math.max(minimum_votes, math.ceil(active * Lobby.quorum_share))
+        this.quorum = math.max(minimum_votes, math.ceil(active * values.quorum_share))
 
         if this.phase == 'gathering' then
             this.is_full = free_servers <= 0
             if voters >= this.quorum and not this.is_full then
                 this.phase = 'voting'
-                this.deadline = game.tick + Lobby.voting_ticks
-                game.print({ 'lobby.vote_started', Lobby.voting_ticks / 60 })
+                this.deadline = game.tick + values.voting_seconds * 60
+                game.print({ 'lobby.vote_started', values.voting_seconds })
             end
         elseif voters == 0 then
             this.phase = 'gathering'
             this.deadline = nil
         else
-            local rush_deadline = game.tick + Lobby.rush_ticks
+            local rush_deadline = game.tick + values.rush_seconds * 60
             local has_minimum = voters >= minimum_votes
-            if has_minimum and best >= active * Lobby.rush_share and this.deadline > rush_deadline then
+            if has_minimum and best >= active * values.rush_share and this.deadline > rush_deadline then
                 this.deadline = rush_deadline
-                game.print({ 'lobby.vote_rushed', Lobby.rush_ticks / 60 })
+                game.print({ 'lobby.vote_rushed', values.rush_seconds })
             end
             if game.tick >= this.deadline then
                 if has_minimum then
@@ -999,8 +1008,9 @@ Server.on_scenario_changed(
             Server.start_scenario(scenario)
             return
         end
-        this.restart_at = game.tick + Lobby.restart_ticks
-        game.print({ 'lobby.restarting', Lobby.restart_ticks / 60 })
+        local values = Lobby.get_values()
+        this.restart_at = game.tick + values.restart_seconds * 60
+        game.print({ 'lobby.restarting', values.restart_seconds })
     end
 )
 

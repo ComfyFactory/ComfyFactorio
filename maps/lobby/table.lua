@@ -39,36 +39,11 @@ local Public = {
     surface_name = 'lobby',
     mystery = 'mystery',
     mystery_icon = 'virtual-signal/signal-question-mark',
-    colors =
-    {
-        { 225, 155, 85 },
-        { 120, 170, 220 },
-        { 130, 185, 120 },
-        { 215, 115, 105 },
-        { 215, 200, 150 },
-        { 105, 185, 180 },
-        { 200, 200, 200 }
-    },
-    show_center_text = false,
-    chart_icon_size = 12,
-    chart_text_scale = 8,
     plate_width = 6,
     plate_height = 8,
-    idle_glow = 0.2,
     step_ticks = 15,
     chart_ticks = 60 * 5,
-    voting_ticks = 60 * 90,
-    rush_ticks = 60 * 15,
-    rush_share = 2 / 3,
-    default_minimum_votes = 6,
-    minimum_choices = 3,
-    quorum_share = 1 / 3,
-    afk_ticks = 60 * 120,
-    departure_ticks = 60 * 10,
-    save_choice_ticks = 60 * 20,
-    launch_timeout_ticks = 60 * 180,
-    restart_ticks = 60 * 60,
-    default_cooldown_minutes = 30
+    default_minimum_votes = 6
 }
 
 Public.plate_count = table_size(Public.scenarios) + 1
@@ -176,6 +151,35 @@ Public.tunnels = cavern.tunnels
 local dataset = 'scenario_settings'
 local dataset_key = 'lobby'
 local default_servers = { '4', '5', '6', '7' }
+local default_show_center_text = false
+local default_colors =
+{
+    { 225, 155, 85 },
+    { 120, 170, 220 },
+    { 130, 185, 120 },
+    { 215, 115, 105 },
+    { 215, 200, 150 },
+    { 105, 185, 180 },
+    { 200, 200, 200 }
+}
+local number_settings =
+{
+    cooldown_minutes = { default = 30, minimum = 0, maximum = 1440 },
+    minimum_choices = { default = 3, minimum = 0, maximum = 100 },
+    voting_seconds = { default = 90, minimum = 5, maximum = 3600 },
+    rush_seconds = { default = 15, minimum = 1, maximum = 3600 },
+    rush_share = { default = 0.66, minimum = 0.01, maximum = 1 },
+    quorum_share = { default = 0.33, minimum = 0, maximum = 1 },
+    afk_seconds = { default = 120, minimum = 10, maximum = 86400 },
+    departure_seconds = { default = 10, minimum = 1, maximum = 600 },
+    save_choice_seconds = { default = 20, minimum = 5, maximum = 600 },
+    launch_timeout_seconds = { default = 180, minimum = 30, maximum = 3600 },
+    empty_map_minutes = { default = 360, minimum = 5, maximum = 10080 },
+    restart_seconds = { default = 60, minimum = 1, maximum = 3600 },
+    idle_glow = { default = 0.2, minimum = 0, maximum = 1 },
+    chart_icon_size = { default = 12, minimum = 1, maximum = 100 },
+    chart_text_scale = { default = 8, minimum = 0.1, maximum = 50 }
+}
 
 --- Returns the lobby table
 ---@return table
@@ -191,6 +195,38 @@ function Public.save_settings()
     if state.loaded then
         Server.set_data(dataset, dataset_key, state.settings)
     end
+end
+
+function Public.get_values()
+    local settings = state.settings
+    local values = {}
+    for key, setting in pairs(number_settings) do
+        local value = tonumber(settings[key]) or setting.default
+        values[key] = math.min(math.max(value, setting.minimum), setting.maximum)
+    end
+
+    values.show_center_text = default_show_center_text
+    if type(settings.show_center_text) == 'boolean' then
+        values.show_center_text = settings.show_center_text
+    end
+
+    values.colors = {}
+    if type(settings.colors) == 'table' then
+        for _, color in ipairs(settings.colors) do
+            if type(color) == 'table' then
+                local red = tonumber(color[1])
+                local green = tonumber(color[2])
+                local blue = tonumber(color[3])
+                if red and green and blue then
+                    values.colors[#values.colors + 1] = { red, green, blue }
+                end
+            end
+        end
+    end
+    if #values.colors == 0 then
+        values.colors = default_colors
+    end
+    return values
 end
 
 function Public.get_minimum_votes()
@@ -221,8 +257,18 @@ local load_settings_token =
             state.settings = settings
             state.loaded = true
             local has_missing = false
-            if settings.cooldown_minutes == nil then
-                settings.cooldown_minutes = Public.default_cooldown_minutes
+            for key, setting in pairs(number_settings) do
+                if settings[key] == nil then
+                    settings[key] = setting.default
+                    has_missing = true
+                end
+            end
+            if settings.show_center_text == nil then
+                settings.show_center_text = default_show_center_text
+                has_missing = true
+            end
+            if settings.colors == nil then
+                settings.colors = default_colors
                 has_missing = true
             end
             if settings.minimum_votes == nil then
