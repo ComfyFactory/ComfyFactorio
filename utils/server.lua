@@ -608,7 +608,7 @@ function Public.start_scenario(scenario_name)
     output_data(message)
 end
 
-function Public.start_preset(scenario_name, servers)
+function Public.start_preset(scenario_name, servers, load_save)
     if type(scenario_name) ~= 'string' then
         game.print('start_preset - scenario_name ' .. tostring(scenario_name) .. ' must be a string.')
         return
@@ -617,6 +617,9 @@ function Public.start_preset(scenario_name, servers)
     local message = start_preset_tag .. scenario_name
     if servers and servers[1] then
         message = message .. ',' .. table.concat(servers, ',')
+        if load_save then
+            message = message .. ',load_save'
+        end
     end
 
     output_data(message)
@@ -654,7 +657,7 @@ end
 --- The backend sets instances with data so a player
 -- can easily connect to another one via in-game.
 -- @param  data<table>
-function Public.set_instances(data, recent)
+function Public.set_instances(data, recent, saves)
     if not data then
         return
     end
@@ -666,10 +669,15 @@ function Public.set_instances(data, recent)
         instances.data[id] = tbl
     end
     instances.recent = recent or {}
+    instances.saves = saves or {}
 end
 
 function Public.get_recent_scenarios()
     return instances.recent or {}
+end
+
+function Public.get_scenario_saves()
+    return instances.saves or {}
 end
 
 --- Gets each available/non-available instance

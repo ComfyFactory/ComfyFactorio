@@ -65,6 +65,7 @@ local Public = {
     quorum_share = 1 / 3,
     afk_ticks = 60 * 120,
     departure_ticks = 60 * 10,
+    save_choice_ticks = 60 * 20,
     launch_timeout_ticks = 60 * 180,
     restart_ticks = 60 * 60,
     default_cooldown_minutes = 30

@@ -16,6 +16,9 @@ local frame_name = Gui.uid_name()
 local travel_button_name = Gui.uid_name()
 local notice_frame_name = Gui.uid_name()
 local notice_close_button_name = Gui.uid_name()
+local save_frame_name = Gui.uid_name()
+local load_save_button_name = Gui.uid_name()
+local new_map_button_name = Gui.uid_name()
 
 local has_space = script.active_mods['space-age'] ~= nil
 local void_tile = has_space and 'empty-space' or 'out-of-map'
@@ -318,6 +321,45 @@ end
 
 local function update_player(player)
     local this = Lobby.get()
+    local save_frame = player.gui.left[save_frame_name]
+    if this.phase == 'departing' and this.saved_at then
+        if not save_frame then
+            save_frame = player.gui.left.add({ type = 'frame', name = save_frame_name, direction = 'vertical', caption = { 'lobby.name_' .. this.winner_key } })
+            local age = { 'lobby.save_age_unknown' }
+            local now = Server.get_current_time()
+            if now then
+                local minutes = math.max(math.floor((now - this.saved_at) / 60), 0)
+                age = { 'lobby.save_age_minutes', minutes }
+                if minutes >= 60 then
+                    age = { 'lobby.save_age_hours', math.floor(minutes / 60) }
+                end
+            end
+            local label = save_frame.add({ type = 'label', name = 'message', caption = { 'lobby.save_found', age } })
+            label.style.single_line = false
+            label.style.maximal_width = 300
+            local buttons = save_frame.add({ type = 'flow', name = 'buttons', direction = 'horizontal' })
+            buttons.add({ type = 'button', name = load_save_button_name })
+            buttons.add({ type = 'button', name = new_map_button_name })
+        end
+        local load_votes, new_votes = 0, 0
+        for _, voter in pairs(game.connected_players) do
+            local vote = this.save_votes[voter.index]
+            if vote == 'load' then
+                load_votes = load_votes + 1
+            elseif vote == 'new' then
+                new_votes = new_votes + 1
+            end
+        end
+        local own_vote = this.save_votes[player.index]
+        local load_button = save_frame.buttons[load_save_button_name]
+        load_button.caption = { 'lobby.save_load', load_votes }
+        load_button.toggled = own_vote == 'load'
+        local new_button = save_frame.buttons[new_map_button_name]
+        new_button.caption = { 'lobby.save_new', new_votes }
+        new_button.toggled = own_vote == 'new'
+    elseif save_frame then
+        save_frame.destroy()
+    end
     local frame = player.gui.left[frame_name]
     if this.phase ~= 'voting' then
         if frame then
@@ -418,6 +460,8 @@ local function new_round()
     this.deadline = nil
     this.winner = nil
     this.winner_key = nil
+    this.saved_at = nil
+    this.save_votes = {}
     this.counts = {}
     this.voters = 0
     this.quorum = Lobby.get_minimum_votes()
@@ -437,6 +481,10 @@ local function new_round()
         local frame = player.gui.left[frame_name]
         if frame then
             frame.destroy()
+        end
+        local save_frame = player.gui.left[save_frame_name]
+        if save_frame then
+            save_frame.destroy()
         end
     end
     draw_world()
@@ -477,6 +525,13 @@ local function close_vote()
     this.winner_key = key
     this.phase = 'departing'
     this.deadline = game.tick + Lobby.departure_ticks
+    local saves = Server.get_scenario_saves()
+    this.saved_at = saves[Lobby.scenarios[key].scenario]
+    this.save_votes = {}
+    if this.saved_at then
+        this.deadline = game.tick + Lobby.save_choice_ticks
+        game.print({ 'lobby.save_available', { 'lobby.name_' .. key }, Lobby.save_choice_ticks / 60 })
+    end
     return true
 end
 
@@ -533,9 +588,26 @@ local function on_step_tick()
         else
             this.departures[key] = game.tick + Lobby.launch_timeout_ticks
             free_servers = free_servers - 1
-            game.print({ 'lobby.map_starting', { 'lobby.name_' .. key } })
-            Server.to_discord_embed('The lobby has voted! Next map: ' .. scenario)
-            Server.start_preset(scenario, preset_servers)
+            local load_votes, new_votes = 0, 0
+            if this.saved_at then
+                for _, player in pairs(game.connected_players) do
+                    local vote = this.save_votes[player.index]
+                    if vote == 'load' then
+                        load_votes = load_votes + 1
+                    elseif vote == 'new' then
+                        new_votes = new_votes + 1
+                    end
+                end
+            end
+            local load_save = load_votes > new_votes
+            if load_save then
+                game.print({ 'lobby.save_loading', { 'lobby.name_' .. key } })
+                Server.to_discord_embed('The lobby has voted! Continuing the latest save of: ' .. scenario)
+            else
+                game.print({ 'lobby.map_starting', { 'lobby.name_' .. key } })
+                Server.to_discord_embed('The lobby has voted! Next map: ' .. scenario)
+            end
+            Server.start_preset(scenario, preset_servers, load_save)
         end
         new_round()
     end
@@ -884,6 +956,30 @@ Gui.on_click(
         if frame then
             frame.destroy()
         end
+    end
+)
+
+Gui.on_click(
+    load_save_button_name,
+    function (event)
+        local this = Lobby.get()
+        if this.phase ~= 'departing' or not this.saved_at then
+            return
+        end
+        this.save_votes[event.player.index] = 'load'
+        update_player(event.player)
+    end
+)
+
+Gui.on_click(
+    new_map_button_name,
+    function (event)
+        local this = Lobby.get()
+        if this.phase ~= 'departing' or not this.saved_at then
+            return
+        end
+        this.save_votes[event.player.index] = 'new'
+        update_player(event.player)
     end
 )
 
